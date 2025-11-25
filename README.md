@@ -1,2 +1,2 @@
-# reversible_languages
+# master thesis code
 Project
