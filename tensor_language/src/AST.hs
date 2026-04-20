@@ -1,4 +1,4 @@
-module Main (Exp(..)) where
+module AST (Circuit(..)) where
 import Data.Complex
 import Data.Matrix
 -- Design:
@@ -23,20 +23,40 @@ import Data.Matrix
 --     | TensorProd Operation Operation
 
 
-data SingleQubitGate
-    = X | Y | Z | H | SX --Potetially add other single qubit gates like arbritrary rotation, or adjoint of another gate
+type Nat = Int -- Vurder om dette skal forandres til Natural package, eventuelt smart constructor?
 
-data MultiQubitGate
-    = Ctrl MultiQubitGate
-    | Tensor MultiQubitGate MultiQubitGate
-    | SQG SingleQubitGate -- Single Qubit Gate so you can directly get 
+data Circuit
+    = I Nat | X Nat | Y Nat | Z Nat | H Nat
+    | Tensor Circuit Circuit
+    | Composition Circuit Circuit -- Should check if we have the same size of the circuits
+    -- Legg til nummer som sier hvilken posisjon den har i sin circuit??
+    -- | SX --Potetially add other single qubit gates like arbritrary rotation, or adjoint of another gate
 
-data Steps
-    = QGates Steps MultiQubitGate -- Appends a gate to the end of the current circuit. 
-    -- Needs a type-checker to check that the appended gate has the same size (vertically) to ensure that composing them makes sense, 
-    -- and we don't delete/create qubits out of thin air
-    | Measure Steps -- Measures the result after applying the gates in steps, and given starting state of |00..00> 
-    -- (maybe change this one)
+
+
+-- Potetial different way of doing the AST, with less modularity, but potetially more safety. 
+-- data SingleQubitGate
+--    = X | Y | Z | H | SX
+
+-- data MultiQubitGate
+--     = Ctrl MultiQubitGate
+--     | Tensor SingleQubitGate MultiQubitGate
+--     | SQG SingleQubitGate -- Single Qubit Gate so you can directly get 
+
+-- data QubitGates
+--     = Composition QubitGates MultiQubitGate -- Appends a gate to the end of the current circuit. 
+--     -- Needs a type-checker to check that the appended gate has the same size (vertically) to ensure that composing them makes sense, 
+--     -- and we don't delete/create qubits out of thin air
+
+-- data Circuit
+--     = PureCircuit QubitGates
+--     -- | Measure QubitGates -- Measures the result after applying the gates in steps, and given starting state of |00..00> 
+--     -- (maybe change this one)
+
+
+
+
+
 
 
 -- From James code:
