@@ -1,6 +1,6 @@
 module AST (Circuit(..)) where
-import Data.Complex
-import Data.Matrix
+-- import Data.Complex
+-- import Data.Matrix
 -- Design:
 -- A matrix is a 2x2 matrix working on one qubit
 -- Need notion of values 
@@ -23,12 +23,13 @@ import Data.Matrix
 --     | TensorProd Operation Operation
 
 
-type Nat = Int -- Vurder om dette skal forandres til Natural package, eventuelt smart constructor?
+type Nat = Integer -- Vurder om dette skal forandres til Natural package, eventuelt smart constructor?
 
 data Circuit
     = I Nat | X Nat | Y Nat | Z Nat | H Nat
     | Tensor Circuit Circuit
     | Composition Circuit Circuit -- Should check if we have the same size of the circuits
+    deriving (Eq, Show)
     -- Legg til nummer som sier hvilken posisjon den har i sin circuit??
     -- | SX --Potetially add other single qubit gates like arbritrary rotation, or adjoint of another gate
 
