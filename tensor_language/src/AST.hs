@@ -1,4 +1,4 @@
-module AST (Circuit(..)) where
+module AST (Exp(..), Circuit(..)) where
 -- import Data.Complex
 -- import Data.Matrix
 -- Design:
@@ -25,6 +25,12 @@ module AST (Circuit(..)) where
 
 type Nat = Integer -- Vurder om dette skal forandres til Natural package, eventuelt smart constructor?
 
+data Exp = 
+    Circuit Nat Circuit --Nat er ant qubits i kretsen og circuit er selve circuiten
+    deriving (Eq, Show)
+
+-- potensielt ha en variabel til Circuit som er et tall og skjekk at dette tallet ikke blir overskridet av tensor?
+-- Trenger kanskje ikke å være en egen variabel til typen, kan være noe som blir sjekket i tensor bare. 
 data Circuit
     = I Nat | X Nat | Y Nat | Z Nat | H Nat
     | Tensor Circuit Circuit

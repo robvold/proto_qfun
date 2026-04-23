@@ -1,1 +1,2 @@
-I 42
+gate with 2 qubits:
+    I 0
