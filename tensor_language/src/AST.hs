@@ -1,4 +1,34 @@
-module AST (Exp(..), Circuit(..)) where
+module AST (Circuit(..)) where
+
+type Qubit = Integer
+
+-- Primitive gates with their qubit arguments
+data Primitive
+  = I Qubit
+  | X Qubit
+  | Y Qubit
+  | Z Qubit
+  | H Qubit
+  | CNOT Qubit Qubit
+  deriving (Eq, Show)
+
+-- A gate is either a primitive or a whole circuit used as a composite gate
+data Gate
+  = Prim Primitive
+  | Inline Circuit        -- embed a circuit as a "sub‑gate"
+  deriving (Eq, Show)
+
+-- A circuit has a fixed number of qubits and a sequence of gates
+data Circuit = Circuit
+  { numQubits :: Integer
+  , gates     :: [Gate]
+  } deriving (Eq, Show)
+
+-- data Exp = 
+--     Circuit Circuit --Nat er ant qubits i kretsen og circuit er selve circuiten
+--     deriving (Eq, Show)
+
+
 -- import Data.Complex
 -- import Data.Matrix
 -- Design:
@@ -23,19 +53,19 @@ module AST (Exp(..), Circuit(..)) where
 --     | TensorProd Operation Operation
 
 
-type Nat = Integer -- Vurder om dette skal forandres til Natural package, eventuelt smart constructor?
+-- type Nat = Integer -- Vurder om dette skal forandres til Natural package, eventuelt smart constructor?
 
-data Exp = 
-    Circuit Nat Circuit --Nat er ant qubits i kretsen og circuit er selve circuiten
-    deriving (Eq, Show)
+-- data Exp = 
+--     Circuit Nat Circuit --Nat er ant qubits i kretsen og circuit er selve circuiten
+--     deriving (Eq, Show)
 
--- potensielt ha en variabel til Circuit som er et tall og skjekk at dette tallet ikke blir overskridet av tensor?
--- Trenger kanskje ikke å være en egen variabel til typen, kan være noe som blir sjekket i tensor bare. 
-data Circuit
-    = I Nat | X Nat | Y Nat | Z Nat | H Nat
-    | Tensor Circuit Circuit
-    | Composition Circuit Circuit -- Should check if we have the same size of the circuits
-    deriving (Eq, Show)
+-- -- potensielt ha en variabel til Circuit som er et tall og skjekk at dette tallet ikke blir overskridet av tensor?
+-- -- Trenger kanskje ikke å være en egen variabel til typen, kan være noe som blir sjekket i tensor bare. 
+-- data Circuit
+--     = I Nat | X Nat | Y Nat | Z Nat | H Nat
+--     | Tensor Circuit Circuit
+--     | Composition Circuit Circuit -- Should check if we have the same size of the circuits
+--     deriving (Eq, Show)
     -- Legg til nummer som sier hvilken posisjon den har i sin circuit??
     -- | SX --Potetially add other single qubit gates like arbritrary rotation, or adjoint of another gate
 

@@ -1,6 +1,6 @@
 module Parser (parseTensorLang) where
 
-import AST (Exp(..), Circuit(..))
+import AST (Circuit(..))
 import Control.Monad (void)
 import Data.Char (isAlpha, isAlphaNum, isDigit)
 import Data.Void (Void)
@@ -56,8 +56,8 @@ pCircuit =
 -- Sjekk om jeg må ha en end char for å vite når en gate slutter, eller om jeg kan bare ha space og newline som separatorer.
 -- Hvordan legge : som en del av språket?
 -- Hvordan vil jeg at språket skal se ut? Mer Python, Haskell eller C aktig? 
-pExp :: Parser Exp
-pExp = Circuit <$> (lKeyword "gate with" *> lInteger <* lKeyword "qubits:") <*> pCircuit
+-- pExp :: Parser Exp
+-- pExp = Circuit <$> (lKeyword "gate with" *> lInteger <* lKeyword "qubits:") <*> pCircuit
 
 parseTensorLang :: FilePath -> String -> Either String Exp
 parseTensorLang fname s = case parse (space *> pExp <* eof) fname s of
