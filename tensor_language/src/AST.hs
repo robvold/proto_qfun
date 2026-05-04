@@ -1,8 +1,9 @@
-module AST (Circuit(..)) where
+module AST (Circuit(..), Primitive(..), Gate(..), Program(..), GateName) where
 
 type Qubit = Integer
+type GateName = String
 
--- Primitive gates with their qubit arguments
+-- Primitive gates (fixed names)
 data Primitive
   = I Qubit
   | X Qubit
@@ -12,22 +13,55 @@ data Primitive
   | CNOT Qubit Qubit
   deriving (Eq, Show)
 
--- A gate is either a primitive or a whole circuit used as a composite gate
+-- A gate can be a primitive or a call to a named subcircuit
 data Gate
   = Prim Primitive
-  | Inline Circuit        -- embed a circuit as a "sub‑gate"
+  | Call GateName [Qubit]   -- name and actual qubit arguments
   deriving (Eq, Show)
 
--- A circuit has a fixed number of qubits and a sequence of gates
+-- A circuit definition (named or unnamed)
 data Circuit = Circuit
   { numQubits :: Integer
   , gates     :: [Gate]
   } deriving (Eq, Show)
 
+-- A whole program: a list of named circuits (order matters)
+-- The first circuit could be the main one, or you can have a separate "entry point".
+data Program = Program
+  { definitions :: [(String, Circuit)]   -- name -> circuit
+  } deriving (Eq, Show)
+
+
+
+------------------------------------------------------------------
+-- type Qubit = Integer
+
+-- -- Primitive gates with their qubit arguments
+-- data Primitive
+--   = I Qubit
+--   | X Qubit
+--   | Y Qubit
+--   | Z Qubit
+--   | H Qubit
+--   | CNOT Qubit Qubit
+--   deriving (Eq, Show)
+
+-- -- A gate is either a primitive or a whole circuit used as a composite gate
+-- data Gate
+--   = Prim Primitive
+--   | Inline Circuit        -- embed a circuit as a "sub‑gate"
+--   deriving (Eq, Show)
+
+-- -- A circuit has a fixed number of qubits and a sequence of gates
+-- data Circuit = Circuit
+--   { numQubits :: Integer
+--   , gates     :: [Gate]
+--   } deriving (Eq, Show)
+
 -- data Exp = 
 --     Circuit Circuit --Nat er ant qubits i kretsen og circuit er selve circuiten
 --     deriving (Eq, Show)
-
+--------------------------------------------------------------------------
 
 -- import Data.Complex
 -- import Data.Matrix
