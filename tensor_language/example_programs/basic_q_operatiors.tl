@@ -3,6 +3,9 @@ gate A with 2 qubits:
     CNOT 0 1
     X 0
     
-gate G with 2 qubits:
+gate B with 3 qubits:
     A 1 0
-    X 1
+    X 2
+
+gate C with 3 qubits:
+    B 0 2 1
