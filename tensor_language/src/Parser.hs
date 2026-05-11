@@ -60,7 +60,6 @@ pPrimitive = choice
   ]
 
 
--- Parse a single gate: either primitive or call
 pGate :: Parser Gate
 pGate = choice
   [ Prim <$> pPrimitive, pCall]
@@ -70,7 +69,7 @@ pGate = choice
       args <- some lInteger   -- at least one argument
       return $ Call name args
 
--- Parse the body of a circuit (indented gates)
+
 pCircuitBody :: Parser [Gate]
 pCircuitBody = many $ do
   --void $ some spaceChar    -- require indentation. many would also accept 0 spaces
