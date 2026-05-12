@@ -14,7 +14,6 @@ bellPairMeasure =
 -- meas is a function that measures one qubit
 measure :: [Qubit] -> [Bit]
 measure (x:xs) = (meas x : measure xs)
-measure [x] = [meas x]
 measure [] = []
 
 -- Inbuilt function in the language
