@@ -1,6 +1,5 @@
 -- | Abstract syntax for the tensor / reversible surface language (see
 -- @example_programs/*.tl@). 
-
 module LangAst (
   Identifier,
   Program (..),
@@ -20,7 +19,7 @@ type Identifier = String
 newtype Program = Program {programDecls :: [Decl]}
   deriving  (Eq, Show)
 
--- | Top-level binding: optional type signature and one or more clauses.
+-- | A declaration is a function definition
 data Decl = Decl
   { declIdentifier :: Identifier
   , declType :: TypeExpr
@@ -36,42 +35,37 @@ data FunClause = FunClause
   deriving  (Eq, Show)
 
 data TypeExpr
-  = -- | Complex type constructor: For example
-    TUnrev TypeExpr
-  -- | TAncilla TypeExpr
-  | 
-    TCon Identifier
-  | -- | Sized family @[\<type\>, \<nat\>]@ e.g. @[Bit, 2]@, @[Qubit, 2]@.
-    TVec TypeExpr Integer
-  | -- | Ordinary functional arrow @->@ (e.g. @measure@).
-    TArrow TypeExpr TypeExpr
-  | -- | Bidirectional / reversible arrow @\<-\>@ from the examples.
-    TBidir TypeExpr TypeExpr
-  | -- | Homogeneous list type @[τ]@ (e.g. @[Qubit]@, @[Bit]@).
-    TList TypeExpr
+  = TUnrev TypeExpr -- Unrev TypeExpr is equal to () -> TypeExpr
+  | TConstructor Identifier
+  | TVec TypeExpr Integer
+  | TNonReversibleFunction TypeExpr TypeExpr
+  | TReversibleFunction TypeExpr TypeExpr
+  | TList TypeExpr
+  | TMultiArg [TypeExpr] -- Multi-argument type constructor, e.g. Int,Int
+  | TParen TypeExpr
+  -- | TAncilla TypeExpr -- Not sure if this is needed at the moment
+  -- | TPolymorphic Identifier -- Polymorphic type constructor, e.g. a -> a
   deriving  (Eq, Show)
+
 
 -- Same as Left expression in RFun
 data Pattern
   = PVar Identifier
   | PList [Pattern] -- pattern matching on a list ([x, y, z])
   | PCons Pattern Pattern -- pattern matching on a list (x:xs)
+  | PInteger Integer -- pattern matching on an integer
   deriving  (Eq, Show)
 
 -- | @let@ binding group: each clause is a pattern and expression.
 data LetBinding = LetBinding Pattern Expr
   deriving  (Eq, Show)
 
--- | Infix operators appearing in the examples.
 data InfixOp
-  = -- | Sequential composition @>>@.
-    OpSeq
-  | -- | Parallel / tensor @^@ on gate-like expressions.
-    OpTensor
+  = OpSeq
+  | OpTensor
   deriving  (Eq, Show)
 
--- | Surface expressions. Precedence and associativity belong to the parser;
--- the tree can nest @EInfix@ arbitrarily.
+-- | Surface expressions
 data Expr
   = EVar Identifier
   | ELit Integer
@@ -82,17 +76,3 @@ data Expr
   | EList [Expr]
   | EParen Expr
   deriving (Eq, Show)
-
--- Potential extensions (not in the current examples but useful later):
---
--- * @data@ / @type@ declarations and user-defined constructors with arity.
--- * Type-level variables or dependent length indices (the comments in
---   @possible_entaglement.tl@ suggest this).
--- * Guards on @case@ or pattern clauses (@| guard -> e@).
--- * Binary / fractional numeric literals for classical parameters.
--- * Annotations on @let@-bound variables, @as@-patterns, strictness.
--- * @Located Expr@ (source ranges) for diagnostics — RFUN threads positions
---   through 'Ident'; a functor wrapper is often cleaner than duplicating every
---   constructor.
--- * Separate syntactic categories for \"pure reversible core\" vs \"Program\"
---   with measurement if you want a forced elaboration boundary in the AST.
