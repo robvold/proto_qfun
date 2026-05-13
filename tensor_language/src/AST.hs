@@ -69,7 +69,7 @@ data InfixOp
 data Expr
   = EVar Identifier
   | ELit Integer
-  | EApp Expr Expr
+  | EApp Expr Expr -- Must look loke this due to this sytax "(H >> H) [q1]", (..) is not an identifier
   | ELet [LetBinding] Expr -- Exp representing the expression after "in" 
   | ECase Expr [(Pattern, Expr)] -- Case expression
   | EInfix InfixOp Expr Expr
@@ -83,3 +83,6 @@ data Expr
 -- Possibilty to add sum and product types
 -- Tupples in the language
 -- Possible other changes to the language from RFun
+-- Maybe add a position for identifiers
+-- Gates and standard data types will be added lower in compilation chain in a IR-AST
+-- Change the definition of quantum data to a recursive type Qdata = Qubit (some value) | Qubit ... Qdata
