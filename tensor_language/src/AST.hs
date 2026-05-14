@@ -63,6 +63,7 @@ data LetBinding = LetBinding Pattern Expr
 data InfixOp
   = OpSeq
   | OpTensor
+  | OpCons -- list (x:xs) in expressions
   deriving  (Eq, Show)
 
 -- | Surface expressions
