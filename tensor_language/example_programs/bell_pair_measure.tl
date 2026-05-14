@@ -12,7 +12,7 @@ bellPairMeasure =
 
 -- Standard library function to measure a list of qubits
 -- meas is a function that measures one qubit
-measure :: [Qubit] -> [Bit]
+measure :: [Qubit] -> [Bit] -- Type
 measure (x:xs) = (meas x : measure xs)
 measure [] = []
 

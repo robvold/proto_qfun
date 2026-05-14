@@ -11,7 +11,7 @@ import AST
     Program (..),
     TypeExpr (..),
   )
-import Control.Applicative ((<|>))
+import Control.Applicative ((<|>), empty)
 import Control.Monad (void, when)
 import Data.Char (isAlpha, isAlphaNum, isDigit)
 import Data.Void (Void)
@@ -28,28 +28,23 @@ import Text.Megaparsec
     some,
     try,
   )
-import Text.Megaparsec.Char (space, spaceChar)
-import Text.Megaparsec.Char.Lexer (skipLineComment)
+import Text.Megaparsec.Char (spaceChar)
+import Text.Megaparsec.Char.Lexer (decimal, signed, skipLineComment, space)
 
 type Parser = Parsec Void String
 
 horizontalSpace :: Parser ()
 horizontalSpace = void $ many (satisfy (\c -> c == ' ' || c == '\t'))
 
--- | Skip whitespace and line comments (@--@). Do not use @L.space (many spaceChar)@:
--- that form succeeds without consuming and loops forever.
-sc :: Parser ()
-sc = void $ many $ void spaceChar <|> skipLineComment "--"
+-- | Skip whitespace and line comments 
+spaceOrLineComment :: Parser ()
+spaceOrLineComment = space (void spaceChar) (skipLineComment "--") empty
 
 lexeme :: Parser a -> Parser a
 lexeme p = p <* horizontalSpace
 
 lInteger :: Parser Integer
-lInteger =
-  lexeme $ read <$> some (satisfy isDigit) <* notFollowedBy identTailChar
-
-identTailChar :: Parser Char
-identTailChar = satisfy (\c -> isAlphaNum c || c == '_' || c == '\'')
+lInteger = lexeme $ signed horizontalSpace decimal
 
 keywords :: [String]
 keywords =
@@ -60,28 +55,29 @@ keywords =
     "Unrev"
   ]
 
+possibleIdentifierChar :: Parser Char
+possibleIdentifierChar = satisfy (\c -> isAlphaNum c || c == '_' || c == '\'')
+
 lIdentifier :: Parser Identifier
 lIdentifier = lexeme $ try $ do
   c <- satisfy isAlpha
-  cs <- many identTailChar
+  cs <- many possibleIdentifierChar
   let name = c : cs
   if name `elem` keywords
     then fail $ "reserved keyword used as name: " ++ name
     else return name
 
 lKeyword :: String -> Parser ()
-lKeyword s = lexeme $ void $ try $ chunk s <* notFollowedBy identTailChar
+lKeyword s = lexeme $ void $ try $ chunk s <* notFollowedBy possibleIdentifierChar
+
+
 
 lSymbol :: String -> Parser ()
-lSymbol s = lexeme $ void $ chunk s
+lSymbol s = lexeme $ void $ try (chunk s)
 
 -- | Single colon for list cons / pattern cons, not part of @::@.
 lColonCons :: Parser ()
-lColonCons =
-  lexeme $
-    void $
-      try $
-        satisfy (== ':') <* notFollowedBy (satisfy (== ':'))
+lColonCons = lexeme $ lSymbol ":" <* notFollowedBy (satisfy (== ':'))
 
 -- ---------------------------------------------------------------------------
 -- Types
@@ -89,22 +85,13 @@ lColonCons =
 pTypeExpr :: Parser TypeExpr
 pTypeExpr = pTypeFun
 
--- | Right-associative @->@ (e.g. @a -> b -> c@ as @a -> (b -> c)@).
 pTypeFun :: Parser TypeExpr
 pTypeFun = do
-  lhs <- pTypeRev
-  choice
-    [ TNonReversibleFunction lhs <$> (lSymbol "->" *> pTypeFun),
-      pure lhs
-    ]
-
--- | Reversible arrow between types (@<->@).
-pTypeRev :: Parser TypeExpr
-pTypeRev = do
   lhs <- pTypeAtom
   choice
-    [ TReversibleFunction lhs <$> (try (lSymbol "<->") *> pTypeAtom),
-      pure lhs
+    [ TNonReversibleFunction lhs <$> (lSymbol "->" *> pTypeAtom),
+      TNonReversibleFunction lhs <$> (lSymbol "<->" *> pTypeAtom),
+      pure lhs -- Parsing for main :: Program
     ]
 
 pTypeAtom :: Parser TypeExpr
@@ -200,8 +187,8 @@ pExprAtom :: Parser Expr
 pExprAtom =
   choice
     [ ELit <$> try lInteger,
-      ELet <$> (lKeyword "let" *> pLetBindings) <*> (sc *> lKeyword "in" *> pExpr),
-      ECase <$> (lKeyword "case" *> pExpr) <*> (lKeyword "of" *> sc *> pCaseArms),
+      ELet <$> (lKeyword "let" *> pLetBindings) <*> (spaceOrLineComment *> lKeyword "in" *> pExpr),
+      ECase <$> (lKeyword "case" *> pExpr) <*> (lKeyword "of" *> spaceOrLineComment *> pCaseArms),
       EList <$> pExprList,
       EParen <$> (lSymbol "(" *> pExpr <* lSymbol ")"),
       EVar <$> lIdentifier
@@ -224,17 +211,17 @@ pLetBindings =
   some $
     try $
       do
-        sc
-        notFollowedBy (try $ chunk "in" <* notFollowedBy identTailChar)
-        LetBinding <$> pPattern <*> (lSymbol "=" *> sc *> pExpr)
+        spaceOrLineComment
+        notFollowedBy (try $ chunk "in" <* notFollowedBy possibleIdentifierChar)
+        LetBinding <$> pPattern <*> (lSymbol "=" *> spaceOrLineComment *> pExpr)
 
 pCaseArms :: Parser [(Pattern, Expr)]
 pCaseArms =
   some $
     try $
       do
-        sc
-        (,) <$> pPattern <*> (lSymbol "->" *> sc *> pExpr)
+        spaceOrLineComment
+        (,) <$> pPattern <*> (lSymbol "->" *> spaceOrLineComment *> pExpr)
 
 -- ---------------------------------------------------------------------------
 -- Declarations and programs
@@ -244,7 +231,7 @@ pDecl = do
   name <- lIdentifier
   lSymbol "::"
   ty <- pTypeExpr
-  sc
+  spaceOrLineComment
   clauses <- some (pFunClause name)
   pure $ Decl name ty clauses
 
@@ -252,22 +239,22 @@ pFunClause :: Identifier -> Parser FunClause
 pFunClause name =
   try $
     do
-      sc
+      spaceOrLineComment
       n <- lIdentifier
       when (n /= name) $
         fail ("expected clause for " ++ name ++ " but got " ++ n)
       ps <- many pPattern
       lSymbol "="
-      sc
+      spaceOrLineComment
       rhs <- pExpr
       pure $ FunClause ps rhs
 
 pProgram :: Parser Program
-pProgram = Program <$> many (pDecl <* sc)
+pProgram = Program <$> many (pDecl <* spaceOrLineComment)
 
 parseTensorLang :: FilePath -> String -> Either String Program
 parseTensorLang filename input =
-  case parse (sc *> pProgram <* eof) filename input of
+  case parse (spaceOrLineComment *> pProgram <* eof) filename input of
     Left err -> Left (errorBundlePretty err)
     Right prog -> Right prog
 
