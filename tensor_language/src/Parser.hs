@@ -83,10 +83,7 @@ lColonCons = lexeme $ lSymbol ":" <* notFollowedBy (satisfy (== ':'))
 -- Types
 
 pTypeExpr :: Parser TypeExpr
-pTypeExpr = pTypeFun
-
-pTypeFun :: Parser TypeExpr
-pTypeFun = do
+pTypeExpr = do
   lhs <- pTypeAtom
   choice
     [ TNonReversibleFunction lhs <$> (lSymbol "->" *> pTypeAtom),
@@ -98,36 +95,30 @@ pTypeAtom :: Parser TypeExpr
 pTypeAtom =
   choice
     [ TParen <$> (lSymbol "(" *> pTypeExpr <* lSymbol ")"),
-      TUnrev <$> (lKeyword "Unrev" *> pTypeAtom),
+      TUnrev <$> (lKeyword "Unrev" *> pTypeAtom), --Maybe not have this as it's own type constructor
+      do 
+        t <- pTypeAtom
+        ts <- some (lSymbol "," *> pTypeAtom)
+        return $ TMultiArg (t : ts),
       pTypeBrackets,
-      TConstructor <$> lIdentifier,
-      TConstructor . show <$> lInteger
+      TConstructor <$> lIdentifier
     ]
 
--- | @[T]@ (list-like) or @[T, n]@ (fixed-size @TVec@); otherwise @TMultiArg@.
 pTypeBrackets :: Parser TypeExpr
 pTypeBrackets = do
   lSymbol "["
   choice
-    [ TMultiArg [] <$ lSymbol "]",
+    [ 
       do
         t <- pTypeExpr
-        ts <- many (lSymbol "," *> pTypeExpr)
+        i <- lSymbol "," *> lInteger
         lSymbol "]"
-        classify (t : ts)
+        pure $ TVec t i,
+      do 
+        t <- pTypeExpr
+        lSymbol "]"
+        pure $ TList t
     ]
-  where
-    classify :: [TypeExpr] -> Parser TypeExpr
-    classify parts =
-      case parts of
-        [single] -> pure (TList single)
-        [a, b] | Just n <- readVecSize b -> pure (TVec a n)
-        xs -> pure (TMultiArg xs)
-
-    readVecSize :: TypeExpr -> Maybe Integer
-    readVecSize (TConstructor s)
-      | all isDigit s = Just (read s)
-    readVecSize _ = Nothing
 
 -- ---------------------------------------------------------------------------
 -- Patterns

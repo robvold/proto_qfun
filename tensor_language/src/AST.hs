@@ -12,6 +12,8 @@ module AST (
   InfixOp (..),
 ) where
 
+import Data.Complex (Complex)
+
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).
 type Identifier = String
 
@@ -78,6 +80,10 @@ data Expr
   | EParen Expr
   deriving (Eq, Show)
 
+
+
+data QData = Qubit (Complex Double) | Rest (Complex Double) QData
+  deriving (Eq, Show)
 
 -- Maybe add in the future:
 -- guards on case expressions
