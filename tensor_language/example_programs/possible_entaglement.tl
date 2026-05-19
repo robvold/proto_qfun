@@ -1,7 +1,7 @@
 main :: Program -- Program might be a type synonym for Unrev a
 main = createGHZ (qinit 2)
 
--- Relies on the input being only 0
+-- Relies on the input being only 0, this can be solved using guards, with a error state being the other option
 -- Maybe have some sort of type-checking for this. Possibly dependent types
 -- Size of array must be 2
 createGHZ :: [Qubit, 2] <-> [Qubit, 2]

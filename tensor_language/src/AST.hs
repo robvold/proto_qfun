@@ -81,9 +81,13 @@ data Expr
   deriving (Eq, Show)
 
 
-
-data QData = Qubit (Complex Double) | Rest (Complex Double) QData
+-- Add GADT for having a reference to the size of the quantum register
+data QData where
+  Qubit :: Complex Double -> QData  -- Represents a single qubit
+  QReg  :: [Complex Double] -> QData -- Represents a quantum register of size n
   deriving (Eq, Show)
+
+--data QData = Qubit (Complex Double) | Rest (Complex Double) QData deriving (Eq, Show)
 
 -- Maybe add in the future:
 -- guards on case expressions
