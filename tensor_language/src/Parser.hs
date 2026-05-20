@@ -1,19 +1,19 @@
 module Parser (parseTensorLang) where
 
-import AST 
+import AST
   ( Decl (..),
     Expr (..),
     FunClause (..),
     Identifier,
-    InfixOp (..),
-    LetBinding (..),
     Pattern (..),
     Program (..),
     TypeExpr (..),
+    listExpr,
+    listPattern,
   )
 import Control.Applicative ((<|>), empty)
 import Control.Monad (void, when)
-import Data.Char (isAlpha, isAlphaNum, isDigit)
+import Data.Char (isAlpha, isAlphaNum)
 import Data.Void (Void)
 import Text.Megaparsec
   ( Parsec,
@@ -51,8 +51,7 @@ keywords =
   [ "let",
     "in",
     "case",
-    "of",
-    "Unrev"
+    "of"
   ]
 
 possibleIdentifierChar :: Parser Char
@@ -70,8 +69,6 @@ lIdentifier = lexeme $ try $ do
 lKeyword :: String -> Parser ()
 lKeyword s = lexeme $ void $ try $ chunk s <* notFollowedBy possibleIdentifierChar
 
-
-
 lSymbol :: String -> Parser ()
 lSymbol s = lexeme $ void $ try (chunk s)
 
@@ -87,7 +84,7 @@ pTypeExpr = do
   lhs <- pTypeAtom
   choice
     [ TNonReversibleFunction lhs <$> (lSymbol "->" *> pTypeAtom),
-      TNonReversibleFunction lhs <$> (lSymbol "<->" *> pTypeAtom),
+      TReversibleFunction lhs <$> (lSymbol "<->" *> pTypeAtom),
       pure lhs -- Parsing for main :: Program
     ]
 
@@ -95,11 +92,11 @@ pTypeAtom :: Parser TypeExpr
 pTypeAtom =
   choice
     [ TParen <$> (lSymbol "(" *> pTypeExpr <* lSymbol ")"),
-      TUnrev <$> (lKeyword "Unrev" *> pTypeAtom), --Maybe not have this as it's own type constructor
-      do 
+      TEmptyType <$ try (lSymbol "(" *> lSymbol ")"),
+      do
         t <- pTypeAtom
         ts <- some (lSymbol "," *> pTypeAtom)
-        return $ TMultiArg (t : ts),
+        pure $ TMultiArg (t : ts),
       pTypeBrackets,
       TConstructor <$> lIdentifier
     ]
@@ -108,16 +105,16 @@ pTypeBrackets :: Parser TypeExpr
 pTypeBrackets = do
   lSymbol "["
   choice
-    [ 
-      do
+    [ do
         t <- pTypeExpr
         i <- lSymbol "," *> lInteger
         lSymbol "]"
         pure $ TVec t i,
-      do 
+      do
         t <- pTypeExpr
+        v <- lSymbol "," *> lIdentifier
         lSymbol "]"
-        pure $ TList t
+        pure $ TPolymorphicVec t v
     ]
 
 -- ---------------------------------------------------------------------------
@@ -133,46 +130,39 @@ pPatAtom :: Parser Pattern
 pPatAtom =
   choice
     [ PInteger <$> try lInteger,
-      PList <$> pPatList,
+      pPatList,
       PVar <$> lIdentifier,
       lSymbol "(" *> pPattern <* lSymbol ")"
     ]
 
-pPatList :: Parser [Pattern]
-pPatList = do
-  lSymbol "["
-  choice
-    [ [] <$ lSymbol "]",
-      do
-        p <- pPattern
-        ps <- many (lSymbol "," *> pPattern)
-        lSymbol "]"
-        pure (p : ps)
-    ]
+pPatList :: Parser Pattern
+pPatList =
+  (lSymbol "[" *> lSymbol "]" *> pure PNil)
+    <|> do
+      lSymbol "["
+      p <- pPattern
+      rest <- many (lSymbol "," *> pPattern)
+      lSymbol "]"
+      pure $ listPattern (p : rest)
 
 -- ---------------------------------------------------------------------------
 -- Expressions
 
 pExpr :: Parser Expr
-pExpr = pExprSeq
-
-pExprSeq :: Parser Expr
-pExprSeq = chainl1 pExprCons ((\x y -> EInfix OpSeq x y) <$ try (lSymbol ">>"))
+pExpr = pExprCons
 
 pExprCons :: Parser Expr
-pExprCons = chainr1 pExprTensor ((\x y -> EInfix OpCons x y) <$ lColonCons)
-
-pExprTensor :: Parser Expr
-pExprTensor = chainl1 pExprApp ((\x y -> EInfix OpTensor x y) <$ lSymbol "^")
+pExprCons = chainr1 pExprApp ((\x y -> ECons x y) <$ lColonCons)
 
 pExprApp :: Parser Expr
-pExprApp = do
-  x <- pExprAtom
-  xs <-
-    many $
-      try $
-        notFollowedBy (satisfy (== '\n')) *> pExprAtom
-  pure $ foldl EApp x xs
+pExprApp =
+  choice
+    [ try $ do
+        fn <- lIdentifier
+        args <- many pExprAtom
+        pure $ EApp fn args,
+      pExprAtom
+    ]
 
 pExprAtom :: Parser Expr
 pExprAtom =
@@ -180,31 +170,29 @@ pExprAtom =
     [ ELit <$> try lInteger,
       ELet <$> (lKeyword "let" *> pLetBindings) <*> (spaceOrLineComment *> lKeyword "in" *> pExpr),
       ECase <$> (lKeyword "case" *> pExpr) <*> (lKeyword "of" *> spaceOrLineComment *> pCaseArms),
-      EList <$> pExprList,
+      pExprList,
       EParen <$> (lSymbol "(" *> pExpr <* lSymbol ")"),
       EVar <$> lIdentifier
     ]
 
-pExprList :: Parser [Expr]
-pExprList = do
-  lSymbol "["
-  choice
-    [ [] <$ lSymbol "]",
-      do
-        e <- pExpr
-        es <- many (lSymbol "," *> pExpr)
-        lSymbol "]"
-        pure (e : es)
-    ]
+pExprList :: Parser Expr
+pExprList =
+  (lSymbol "[" *> lSymbol "]" *> pure ENil)
+    <|> do
+      lSymbol "["
+      e <- pExpr
+      rest <- many (lSymbol "," *> pExpr)
+      lSymbol "]"
+      pure $ listExpr (e : rest)
 
-pLetBindings :: Parser [LetBinding]
+pLetBindings :: Parser [(Pattern, Expr)]
 pLetBindings =
   some $
     try $
       do
         spaceOrLineComment
         notFollowedBy (try $ chunk "in" <* notFollowedBy possibleIdentifierChar)
-        LetBinding <$> pPattern <*> (lSymbol "=" *> spaceOrLineComment *> pExpr)
+        (,) <$> pPattern <*> (lSymbol "=" *> spaceOrLineComment *> pExpr)
 
 pCaseArms :: Parser [(Pattern, Expr)]
 pCaseArms =

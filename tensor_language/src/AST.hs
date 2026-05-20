@@ -8,7 +8,8 @@ module AST (
   TypeExpr (..),
   Expr (..),
   Pattern (..),
-  LetBinding (..),
+  listExpr,
+  listPattern,
 ) where
 
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).
@@ -17,7 +18,7 @@ type PolymorphicVar = String
 
 -- | A program is a sequence of declarations
 newtype Program = Program {programDecls :: [Decl]}
-  deriving  (Eq, Show)
+  deriving (Eq, Show)
 
 -- | A declaration is a function definition
 data Decl = Decl
@@ -25,14 +26,14 @@ data Decl = Decl
   , declType :: TypeExpr
   , declClauses :: [FunClause]
   }
-  deriving  (Eq, Show)
+  deriving (Eq, Show)
 
 -- | One equation: formal parameters (patterns) and right-hand side.
 data FunClause = FunClause
   { clauseParams :: [Pattern]
   , clauseRhs :: Expr
   }
-  deriving  (Eq, Show)
+  deriving (Eq, Show)
 
 data TypeExpr
   = TConstructor Identifier
@@ -45,32 +46,35 @@ data TypeExpr
   | TEmptyType -- Empty type constructor, e.g. ()
   deriving  (Eq, Show)
 
-
--- Same as Left expression in RFun
+-- | Patterns use a single cons / nil representation; [x, y] is parser sugar.
 data Pattern
   = PVar Identifier -- pattern matching on a variable (x)
-  | PList [Pattern] -- pattern matching on a list ([x, y, z])
   | PCons Pattern Pattern -- pattern matching on a list (x:xs)
+  | PNil -- pattern matching on an empty list []
   | PInteger Integer -- pattern matching on an integer
-  deriving  (Eq, Show)
-
--- | @let@ binding group: each clause is a pattern and expression.
-data LetBinding = LetBinding Pattern Expr
-  deriving  (Eq, Show)
+  deriving (Eq, Show)
 
 
 -- | Surface expressions
+-- Lists are ECons / ENil only; [a, b] is parser sugar.
 data Expr
   = EVar Identifier
   | ELit Integer
-  | EApp Expr Expr -- Must look loke this due to this sytax "(H >> H) [q1]", (..) is not an identifier
-  | ELet [LetBinding] Expr -- Exp representing the expression after "in" 
+  | EApp Identifier [Expr] -- Function application, e.g. CNOT [q1, q2]. Must look loke this due to this sytax "(H >> H) [q1]", (..) is not an identifier
+  | ELet [(Pattern, Expr)] Expr -- @let@ binding group; expression after "in"
   | ECase Expr [(Pattern, Expr)] -- Case expression
   | ECons Expr Expr -- Expression representing the cons of two expressions (x:xs)
-  | EList [Expr]
+  | ENil -- Expression representing the empty list []
   | EParen Expr
   deriving (Eq, Show)
 
+-- | Build a list expression from elements ([a, b] desugaring).
+listExpr :: [Expr] -> Expr
+listExpr = foldr ECons ENil
+
+-- | Build a list pattern from elements ([x, y] desugaring).
+listPattern :: [Pattern] -> Pattern
+listPattern = foldr PCons PNil
 
 
 
