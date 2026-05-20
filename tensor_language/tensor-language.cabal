@@ -66,6 +66,7 @@ executable tensor-language
       AST
       Parser
       Types
+      AdvancedTypes
 
     -- LANGUAGE extensions used by modules in this package.
     -- other-extensions:

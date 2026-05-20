@@ -1,8 +1,7 @@
 main :: Program
 main = measurementFeedForward
 
--- Unrev a is equal to () -> a
-measurementFeedForward :: Unrev [Bit, 2]
+measurementFeedForward :: () -> [Bit, 2]
 measurementFeedForward =
   let [q0, q1] = qinit 2 
       q0' = H q0

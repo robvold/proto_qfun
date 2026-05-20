@@ -9,13 +9,11 @@ module AST (
   Expr (..),
   Pattern (..),
   LetBinding (..),
-  InfixOp (..),
 ) where
-
-import Data.Complex (Complex)
 
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).
 type Identifier = String
+type PolymorphicVar = String
 
 -- | A program is a sequence of declarations
 newtype Program = Program {programDecls :: [Decl]}
@@ -37,22 +35,20 @@ data FunClause = FunClause
   deriving  (Eq, Show)
 
 data TypeExpr
-  = TUnrev TypeExpr -- Unrev TypeExpr is equal to () -> TypeExpr
-  | TConstructor Identifier
-  | TVec TypeExpr Integer
+  = TConstructor Identifier
   | TNonReversibleFunction TypeExpr TypeExpr
   | TReversibleFunction TypeExpr TypeExpr
-  | TList TypeExpr
+  | TVec TypeExpr Integer
+  | TPolymorphicVec TypeExpr PolymorphicVar -- Polymorphic sized vector type constructor
   | TMultiArg [TypeExpr] -- Multi-argument type constructor, e.g. Int,Int
-  | TParen TypeExpr
-  -- | TAncilla TypeExpr -- Not sure if this is needed at the moment
-  -- | TPolymorphic Identifier -- Polymorphic type constructor, e.g. a -> a
+  | TParen TypeExpr 
+  | TEmptyType -- Empty type constructor, e.g. ()
   deriving  (Eq, Show)
 
 
 -- Same as Left expression in RFun
 data Pattern
-  = PVar Identifier
+  = PVar Identifier -- pattern matching on a variable (x)
   | PList [Pattern] -- pattern matching on a list ([x, y, z])
   | PCons Pattern Pattern -- pattern matching on a list (x:xs)
   | PInteger Integer -- pattern matching on an integer
@@ -62,11 +58,6 @@ data Pattern
 data LetBinding = LetBinding Pattern Expr
   deriving  (Eq, Show)
 
-data InfixOp
-  = OpSeq
-  | OpTensor
-  | OpCons -- list (x:xs) in expressions
-  deriving  (Eq, Show)
 
 -- | Surface expressions
 data Expr
@@ -75,21 +66,20 @@ data Expr
   | EApp Expr Expr -- Must look loke this due to this sytax "(H >> H) [q1]", (..) is not an identifier
   | ELet [LetBinding] Expr -- Exp representing the expression after "in" 
   | ECase Expr [(Pattern, Expr)] -- Case expression
-  | EInfix InfixOp Expr Expr
+  | ECons Expr Expr -- Expression representing the cons of two expressions (x:xs)
   | EList [Expr]
   | EParen Expr
   deriving (Eq, Show)
 
 
--- Add GADT for having a reference to the size of the quantum register
-data QData where
-  Qubit :: Complex Double -> QData  -- Represents a single qubit
-  QReg  :: [Complex Double] -> QData -- Represents a quantum register of size n
-  deriving (Eq, Show)
 
---data QData = Qubit (Complex Double) | Rest (Complex Double) QData deriving (Eq, Show)
 
--- Maybe add in the future:
+-- Maybe add in the future to the language:
+-- Sequenzing and tensoring of functions/operators/gates
+-- Shorthand syntax/type signature for polymorphic sized arrays ([a, n] -> [a])
+-- Unrev a shorthand in type signature for the type () -> a
+-- Polymorphic type signature for functions
+-- Ancilla type signature for the types: Int, An (Int -> Int) <-> Int, here is (Int -> Int) kept static over the course of the computation
 -- guards on case expressions
 -- Possibilty to add sum and product types
 -- Tupples in the language
