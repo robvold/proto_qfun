@@ -49,7 +49,7 @@ data TypeExpr
 -- | Patterns use a single cons / nil representation; [x, y] is parser sugar.
 data Pattern
   = PVar Identifier -- pattern matching on a variable (x)
-  | PCons Pattern Pattern -- pattern matching on a list (x:xs)
+  | PCons Pattern Pattern -- pattern matching on a list (x:xs) cons stands for construct
   | PNil -- pattern matching on an empty list []
   | PInteger Integer -- pattern matching on an integer
   deriving (Eq, Show)
