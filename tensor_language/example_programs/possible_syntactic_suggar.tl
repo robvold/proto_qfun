@@ -9,8 +9,6 @@
 -- (>>) :: (Qubit -> Qubit), (Qubit -> a) <-> (Qubit -> a) 
 -- (>>) Pipes the result of one function into the argument of another function. First function cannot contain measurement
 
--- Unrev [Bit, 2] is equal to () -> [Bit, 2]
-
 -- Standard library function to measure a list of qubits
 -- meas is a function that measures one qubit
 measure :: [Qubit, n] -> [Bit, n]

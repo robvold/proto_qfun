@@ -1,7 +1,7 @@
 main :: Program
 main = measurementFeedForward
 
-measurementFeedForward :: () -> [Bit, 2]
+measurementFeedForward :: [Bit, 2]
 measurementFeedForward =
   let [q0, q1] = qinit 2 
       q0' = H q0
