@@ -70,7 +70,7 @@ data LeftExpr a
   | PInteger Integer -- pattern matching on an integer, e.g. @case@ arm @0@
   | PEmptyType -- empty type constructor, e.g. ()
   | PTuple [a] -- tuple, e.g. (b0, b1)
-  | PParen a -- parenthesized expression (e.g. nested case expression or pattern) 
+  | PParen a -- parenthesized expression (e.g. nested expressions or patterns) 
   deriving (Eq, Show)
 
 -- | Surface expressions
@@ -85,24 +85,24 @@ data Expr
 listLeftExpr :: [LeftExpr a] -> LeftExpr a
 listLeftExpr = foldr PCons PNil
 
--- | Build a list expression from left-expression elements.
-listExpr :: [LeftExpr a] -> Expr
+-- | Build a list expression from elements ([a, b] desugaring).
+listExpr :: [LeftExpr Expr] -> Expr
 listExpr = ELeftExpr . listLeftExpr
 
 -- | Build a tuple left-expression from elements ((a, b) desugaring).
-tupleLeftExpr :: [LeftExpr a] -> LeftExpr a
+tupleLeftExpr :: [a] -> LeftExpr a
 tupleLeftExpr = PTuple
 
--- | Build a tuple expression from expression elements ((a, b) desugaring).
-tupleExpr :: [LeftExpr a] -> Expr
+-- | Build a tuple expression from elements ((a, b) desugaring).
+tupleExpr :: [Expr] -> Expr
 tupleExpr = ELeftExpr . tupleLeftExpr
 
--- | Build a list pattern from left-expression elements ([x, y] desugaring).
-listPattern :: [LeftExpr a] -> Pattern
+-- | Build a list pattern from elements ([x, y] desugaring).
+listPattern :: [LeftExpr Pattern] -> Pattern
 listPattern = PLeftExpr . listLeftExpr
 
--- | Build a tuple pattern from left-expression elements ((x, y) desugaring).
-tuplePattern :: [LeftExpr a] -> Pattern
+-- | Build a tuple pattern from elements ((x, y) desugaring).
+tuplePattern :: [Pattern] -> Pattern
 tuplePattern = PLeftExpr . tupleLeftExpr
 
 
