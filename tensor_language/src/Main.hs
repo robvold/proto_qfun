@@ -30,4 +30,3 @@ main = do
     failure s = do
       hPutStrLn stderr s
       exitWith $ ExitFailure 1
-
