@@ -17,7 +17,8 @@ cabal repl
 parseTensorLang "test" "I 42"
 ```
 
-
+## TODO:
+- Clean up parser
 
 ## Possible features to the language:
 - New array-type to encase qubits and bits, that all functions working on (qu)bits work with instead of working with (qu)bits

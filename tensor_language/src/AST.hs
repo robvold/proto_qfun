@@ -77,7 +77,7 @@ data LeftExpr a
 data Expr
   = EApp Identifier (LeftExpr Expr) -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
   | ELet [(Pattern, Expr)] Expr
-  | ECase Expr [(Pattern, Expr)] -- case arm patterns are @Expr@ (usually @ELeftExpr@)
+  | ECase Expr [(Pattern, Expr)] -- case arm patterns are patterns (usually @PLeftExpr@)
   | ELeftExpr (LeftExpr Expr) -- variables, literals, lists, tuples
   deriving (Eq, Show)
 
