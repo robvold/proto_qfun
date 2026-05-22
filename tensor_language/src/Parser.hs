@@ -128,7 +128,7 @@ pTypeBrackets = do
 -- Bracket lists [q0, q1] and cons patterns x:xs desugar to the same AST.
 
 pPattern :: Parser Pattern
-pPattern = pPatList <|> pPatCons
+pPattern = pPatList <|> pPatCons <|> pPatternAtom
 
 pPatList :: Parser Pattern
 pPatList = do
@@ -249,8 +249,8 @@ pLetBindings =
     try $
       do
         spaceOrLineComment
-        notFollowedBy (try $ chunk "in" <* notFollowedBy possibleIdentifierChar)
-        (,) <$> pPattern <*> (lSymbol "=" *> spaceOrLineComment *> pExprSimple)
+        notFollowedBy (lKeyword "in")
+        (,) <$> pPattern <*> (lSymbol "=" *> pExprSimple)
 
 pCaseArms :: Parser [(Pattern, Expr)]
 pCaseArms =

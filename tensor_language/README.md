@@ -5,6 +5,11 @@ This is a language heavily inspired by RFun, but with Quantum gates as  a part o
 ``` bash
 cabal run tensor-language -- example_programs/basic_q_operatiors.tl
 ```
+Running script to test all example programs:
+``` shell
+./run_example_programs.sh
+```
+
 
 ## Debugging
 ``` bash
@@ -12,6 +17,18 @@ cabal repl
 parseTensorLang "test" "I 42"
 ```
 
+
+
 ## Possible features to the language:
 - New array-type to encase qubits and bits, that all functions working on (qu)bits work with instead of working with (qu)bits
 - piping and tensor syntax to simplify circuit/function description
+
+
+### Notes on partial function application for my language
+A possible way to have partial function application is to have the functions as ancilla. Or maybe use a helper function. 
+``` haskell
+f :: a -> b -> c  
+(f y) . g  x -- Partial application.  
+Let f’ = f y In g f’ x 
+G :: (a -> b -> c) -> a <-> b
+```
