@@ -1,9 +1,9 @@
 # Tensor Language
-This is a language heavily inspired by RFun, but with Quantum gates as  a part of the language. 
+This is a language heavily inspired by RFun, but with Quantum gates as a part of the language. 
 
 ## Running:
 ``` bash
-cabal run tensor-language -- example_programs/basic_q_operatiors.tl
+cabal run tensor-language -- example_programs/entaglement.tl
 ```
 Running script to test all example programs:
 ``` shell
@@ -17,7 +17,7 @@ cabal test
 ## Debugging
 ``` bash
 cabal repl
-parseTensorLang "test" "I 42"
+parseTensorLang "test" "your code"
 ```
 
 ## TODO:
