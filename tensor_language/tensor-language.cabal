@@ -61,7 +61,6 @@ library
       AST
       Parser
       Types
-      AdvancedTypes
 
     build-depends:
         base ^>=4.22.0.0,

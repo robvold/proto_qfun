@@ -11,7 +11,7 @@
 
 -- Standard library function to measure a list of qubits
 -- meas is a function that measures one qubit
-measure :: [Qubit, n] -> [Bit, n]
+measure :: Qubit[] -> Bit[]
 measure (x:xs) = (meas x : measure xs)
 measure [] = []
 

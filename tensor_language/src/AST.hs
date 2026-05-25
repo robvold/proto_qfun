@@ -50,7 +50,7 @@ data FunctionTypeExpression
 data TypeExpr
   = TConstructor Identifier
   | TVec TypeExpr Integer
-  | TPolymorphicVec TypeExpr PolymorphicVar -- Polymorphic sized vector type constructor
+  | TPolymorphicVec TypeExpr
   | TTuple [TypeExpr] -- Tuple type constructor, e.g. (Int, Int)
   | TParen TypeExpr 
   | TEmptyType -- Empty type constructor, e.g. ()

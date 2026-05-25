@@ -72,11 +72,12 @@ lIdentifier = lexeme $ try $ do
     then fail $ "reserved keyword used as name: " ++ name
     else return name
 
-lString :: Parser String
-lString = lexeme $ try $ do
-  c <- satisfy isAlpha
-  cs <- many possibleIdentifierChar
-  pure (c : cs)
+-- Currently not used, but could be useful in the future.
+-- lString :: Parser String
+-- lString = lexeme $ try $ do
+--   c <- satisfy isAlpha
+--   cs <- many possibleIdentifierChar
+--   pure (c : cs)
 
 lKeyword :: String -> Parser ()
 lKeyword s = lexeme $ void $ try $ chunk s <* notFollowedBy possibleIdentifierChar
@@ -128,20 +129,16 @@ pTypeParens =
         ]
 
 pTypeAtomSimple :: Parser TypeExpr
-pTypeAtomSimple =
+pTypeAtomSimple = do
+  t <- TConstructor <$> lIdentifier
   choice
-    [ pTypeBrackets,
-      TConstructor <$> lIdentifier
-    ]
-
-pTypeBrackets :: Parser TypeExpr
-pTypeBrackets = do
-  lSymbol "["
-  t <- pTypeAtomSimple
-  lSymbol ","
-  choice
-    [ TVec t <$> (lInteger <* lSymbol "]"),
-      TPolymorphicVec t <$> (lString <* lSymbol "]")
+    [ try $ do
+        lSymbol "["
+        choice
+          [ TVec t <$> (lInteger <* lSymbol "]"),
+            TPolymorphicVec t <$ lSymbol "]"
+          ],
+      pure t
     ]
 
 -- ---------------------------------------------------------------------------
