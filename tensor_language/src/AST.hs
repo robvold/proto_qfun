@@ -20,7 +20,6 @@ module AST (
 
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).
 type Identifier = String
-type PolymorphicVar = String
 
 -- | A program is a sequence of declarations
 newtype Program = Program {programDecls :: [Decl]}
@@ -52,7 +51,7 @@ data TypeExpr
   | TVec TypeExpr Integer
   | TPolymorphicVec TypeExpr
   | TTuple [TypeExpr] -- Tuple type constructor, e.g. (Int, Int)
-  | TParen TypeExpr 
+  | TParen TypeExpr -- Change to FunctionTypeExpression?
   | TEmptyType -- Empty type constructor, e.g. ()
   deriving  (Eq, Show)
 
