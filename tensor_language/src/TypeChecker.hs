@@ -1,6 +1,8 @@
 module TypeChecker (typeCheck) where
 
-import AST (Decl (..), Expr, FunClause (..), Program (..), FunctionTypeExpression (..))
+import AST (Decl (..), Expr, FunClause (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..))
+import qualified Data.Map as Map
+import Control.Monad.State
 -- RFun type checker:
 
 -- The typechecker enforces three static properties that make that plausible:
@@ -59,28 +61,42 @@ import AST (Decl (..), Expr, FunClause (..), Program (..), FunctionTypeExpressio
 -- 2. Sjekk at funksjonene er lineære, og at qinit kun brukes i non-reversible funksjoner.
 -- For å sjekke linear bruk av variabler, brukes samme live, killed strategi som i RFuns typechecker.
 
+data TCState = TCState {
+    declerations :: Map.Map Identifier FunctionTypeExpression,
+    liveVar :: Map.Map Identifier TypeExpr, -- live variables
+    killedVar :: [Identifier] -- killed variables
+}
+
 
 type TCError = String
 
-typeCheck :: Program -> Either TCError Program
+data TypeError = FunctionArgumentTypeError String | LienarityError String
+
+type TC a = StateT TCState (Either TCError) a
+
+
+typeCheck :: Program -> TC Program
 typeCheck program = do
+
     checkDecls <- mapM checkDecl (programDecls program)
     pure (Program checkDecls)
 
-checkDecl :: Decl -> Either TCError Decl
-checkDecl decl = do
-    -- check signature matching input
-    maybe (pure ()) Left (signatureMatch decl)
-    -- what to do with signature? Should I save it in some state?
-    -- check linear use of input parameters and live/killed variables
-    let rev = isReversible (declType decl)
-    case rev of
-        True -> checkReversibleDecl decl
-        False -> checkNonReversibleDecl decl
-    -- run two different functions depending on if the function is reversible or not
-    -- remember to check that call to non-reversible functions are only made in non-reversible functions! Need to check this!
-    --checkFunClauses <- mapM checkFunClause (declClauses decl)
-    pure decl
+checkDecl :: Decl -> TC Decl
+checkDecl decl = pure decl
+-- checkDecl :: Decl -> Either TCError Decl
+-- checkDecl decl = do
+--     -- check signature matching input
+--     maybe (pure ()) Left (signatureMatch decl)
+--     -- what to do with signature? Should I save it in some state?
+--     -- check linear use of input parameters and live/killed variables
+--     let rev = isReversible (declType decl)
+--     case rev of
+--         True -> checkReversibleDecl decl
+--         False -> checkNonReversibleDecl decl
+--     -- run two different functions depending on if the function is reversible or not
+--     -- remember to check that call to non-reversible functions are only made in non-reversible functions! Need to check this!
+--     --checkFunClauses <- mapM checkFunClause (declClauses decl)
+--     pure decl
 
 signatureMatch :: Decl -> Maybe TCError
 signatureMatch _decl = Nothing
