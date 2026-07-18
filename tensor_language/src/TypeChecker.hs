@@ -1,4 +1,4 @@
-module TypeChecker(typeCheck) where
+module TypeChecker (typeCheck) where
 
 import AST (Decl (..), Expr, FunClause (..), Program (..), FunctionTypeExpression (..))
 -- RFun type checker:
@@ -15,11 +15,13 @@ import AST (Decl (..), Expr, FunClause (..), Program (..), FunctionTypeExpressio
 -- check signature matching
 -- Check Linearity
 -- Check Totality
--- Check that branches in case expressions are exhaustive and orthogonal
+-- Check that branches in case expressions are exhaustive and orthogonal, see Pattern coverage analysis or (anti-)unification.
+--    Pattern matrices (classic algorithm)Used in Haskell (Wadler / Maranget-style pattern match exhaustiveness).
+--    You shouldn't be able to pattern match on qubits, or lists of qubits.
 
 -- TODO:
 -- When finished, check that the typechecker is sound and complete.
--- - Soundness: If the typechecker accepts a program, then the program is type correct.
+-- - Soundness: If the typechecker accepts a program, then the program is type correct, and the program will terminate.
 -- - Completeness: If the program is type correct, then the typechecker accepts it. Not normal in practice.
 -- When finished, check if there is something I have forgotten.
 
@@ -30,10 +32,33 @@ import AST (Decl (..), Expr, FunClause (..), Program (..), FunctionTypeExpressio
 -- Within clauses should you check linearity with using live/killed then error if used twice or not used at all, by storing the variable in a map on monadic style.
 -- Check that qinit is only used in non-reversible functions.
 -- Check that branches in case expressions are exhaustive and orthogonal.
+-- check that function calls are supplied with the correct number/type of arguments.
 
 
 -- How to deal with functions that take no parameters? They are regesterd as PVar in the AST. How to handle this in the typechecker?
 -- How to solve that the main function calls functions defined later in the program? This is mainly relevant for running/interpreting the program.
+
+-- Hmm:
+-- Det kan lønne seg med typedAST, som bygges over tid, 
+-- eventuelt holder det kanskje med en reader-monad som lagrer variablene og typene. 
+-- Reader/state-monad måten passer bedre til live/kill metoden, 
+-- og man kan enkelt legge dette til i en monad som går igjennom hele programmet,
+-- man får med andre ord samme oppførsel med en do blokk som går igjennom hele programmet.
+-- Vurder om jeg skal gå tilbake med at det ikke finnes functionner uten argumenter. Det er bare main som kan ha en egen constructør i AST. De andre kan ha () som arg, blir lettere å type-checke muligens? Men kanskje ikke verdt det
+
+
+-- Husk:
+-- Vector(sized-list) er subtype til list
+-- RFun has no Qubit[3]. You must unify TVec elem n with patterns like [q0,q1,q2] (length 3). That is still structural unification with an Integer field.
+
+-- Avgjørelse tatt idag 14.07.2026:
+-- Del det opp med en hoved sjekk som sjekker enkelt deler av programmet.
+-- Steg:
+-- 1. Sjekk at type signaturen matcher, argumentene i alle func-clauses.
+-- Dersom input er tupple, må argumentet enten være en enkel var-navn, eller en (a,b), der a og b matcher typen til func
+-- 2. Sjekk at funksjonene er lineære, og at qinit kun brukes i non-reversible funksjoner.
+-- For å sjekke linear bruk av variabler, brukes samme live, killed strategi som i RFuns typechecker.
+
 
 type TCError = String
 
@@ -63,11 +88,11 @@ signatureMatch _decl = Nothing
 
 
 isReversible :: FunctionTypeExpression -> Bool
-isReversible funType = 
-    case funType of
-        TNonReversibleFunctionNoArg _ -> False
-        TNonReversibleFunction _ _ -> False
-        TReversibleFunction _ _ -> True
+isReversible funType =
+  case funType of
+    TNonReversibleFunctionNoArg _ -> False
+    TNonReversibleFunction _ _ -> False
+    TReversibleFunction _ _ -> True
 
 checkReversibleDecl :: Decl -> Either TCError Decl
 checkReversibleDecl decl = do
@@ -81,4 +106,15 @@ checkNonReversibleDecl decl = do
 
 checkFunClause :: FunClause -> Either TCError FunClause
 checkFunClause clause = do
-    pure clause
+  pure clause
+
+-- Maybe add in the future:
+-- declInputType :: FunctionTypeExpression -> Maybe TypeExpr
+-- declInputType (TNonReversibleFunctionNoArg _) = Nothing
+-- declInputType (TNonReversibleFunction input _) = Just input
+-- declInputType (TReversibleFunction input _) = Just input
+
+-- declOutputType :: FunctionTypeExpression -> TypeExpr
+-- declOutputType (TNonReversibleFunctionNoArg output) = output
+-- declOutputType (TNonReversibleFunction _ output) = output
+-- declOutputType (TReversibleFunction _ output) = output

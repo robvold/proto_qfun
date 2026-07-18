@@ -61,8 +61,9 @@ data Pattern
   | PNoArg -- pattern matching on a no-argument function, e.g. main = ...
   deriving (Eq, Show)
 
+-- I must potentially add a NoArg used function application without any arguments. 
 data LeftExpr a
-  = PVar Identifier -- pattern matching on a variable (x)
+  = PVar Identifier -- pattern matching on a variable (x) Maybe change this to PVarOrEAppNoArg, then let the TC fix it to the correct one.
   | PLit Integer -- integer literal in a left expression
   | PCons  (LeftExpr a) (LeftExpr a) -- list cons (x:xs)
   | PNil -- empty list []

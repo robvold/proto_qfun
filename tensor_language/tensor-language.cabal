@@ -61,6 +61,7 @@ library
       AST
       Parser
       Types
+      TypedAST
       TypeChecker
 
     build-depends:
@@ -92,6 +93,23 @@ test-suite parser-tests
 
     build-depends:
         base ^>=4.22.0.0,
+        tensor-language,
+        tasty >=1.5,
+        tasty-hunit >=0.10
+
+    default-language: GHC2024
+
+test-suite typechecker-tests
+    import:           warnings
+
+    type:             exitcode-stdio-1.0
+    main-is:          TypeCheckerSpec.hs
+    hs-source-dirs:   test
+
+    build-depends:
+        base ^>=4.22.0.0,
+        directory,
+        filepath,
         tensor-language,
         tasty >=1.5,
         tasty-hunit >=0.10
