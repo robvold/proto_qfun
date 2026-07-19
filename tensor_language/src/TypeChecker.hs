@@ -3,6 +3,7 @@ module TypeChecker (typeCheck) where
 import AST (Decl (..), Expr, FunClause (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..))
 import qualified Data.Map as Map
 import Control.Monad.State
+import Control.Monad.Except
 -- RFun type checker:
 
 -- The typechecker enforces three static properties that make that plausible:
@@ -72,14 +73,22 @@ type TCError = String
 
 data TypeError = FunctionArgumentTypeError String | LienarityError String
 
-type TC a = StateT TCState (Either TCError) a
+type TC a = StateT TCState (Either TypeError) a
 
+runTC :: TC a -> Either TypeError a
+runTC m = evalStateT m (TCState {declerations = mempty, liveVar = mempty, killedVar = []})
 
-typeCheck :: Program -> TC Program
+throwTC :: TypeError -> TC a
+throwTC = lift . Left
+
+typeCheck :: Program -> Either TCError Program
 typeCheck program = do
 
     checkDecls <- mapM checkDecl (programDecls program)
     pure (Program checkDecls)
+
+
+
 
 checkDecl :: Decl -> TC Decl
 checkDecl decl = pure decl
