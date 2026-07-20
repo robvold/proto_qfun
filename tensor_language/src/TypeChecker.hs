@@ -69,9 +69,8 @@ data TCState = TCState {
 }
 
 
-type TCError = String
-
 data TypeError = FunctionArgumentTypeError String | LienarityError String
+    deriving (Show)
 
 type TC a = StateT TCState (Either TypeError) a
 
@@ -81,18 +80,26 @@ runTC m = evalStateT m (TCState {declerations = mempty, liveVar = mempty, killed
 throwTC :: TypeError -> TC a
 throwTC = lift . Left
 
-typeCheck :: Program -> Either TCError Program
-typeCheck program = do
-
+typeCheck :: Program -> Either TypeError Program
+typeCheck program = runTC $ do
+    -- Adds all declerations to the state
+    let declarations = addDeclerations program
+    modify (\s -> s { declerations = Map.fromList declarations })
+    
     checkDecls <- mapM checkDecl (programDecls program)
     pure (Program checkDecls)
+
+
+addDeclerations :: Program -> [(Identifier, FunctionTypeExpression)]
+addDeclerations program =
+  map (\d -> (declIdentifier d, declType d)) (programDecls program)
 
 
 
 
 checkDecl :: Decl -> TC Decl
 checkDecl decl = pure decl
--- checkDecl :: Decl -> Either TCError Decl
+-- checkDecl :: Decl -> Either TypeError Decl
 -- checkDecl decl = do
 --     -- check signature matching input
 --     maybe (pure ()) Left (signatureMatch decl)
@@ -107,7 +114,7 @@ checkDecl decl = pure decl
 --     --checkFunClauses <- mapM checkFunClause (declClauses decl)
 --     pure decl
 
-signatureMatch :: Decl -> Maybe TCError
+signatureMatch :: Decl -> Maybe TypeError
 signatureMatch _decl = Nothing
 
 
@@ -119,17 +126,17 @@ isReversible funType =
     TNonReversibleFunction _ _ -> False
     TReversibleFunction _ _ -> True
 
-checkReversibleDecl :: Decl -> Either TCError Decl
+checkReversibleDecl :: Decl -> Either TypeError Decl
 checkReversibleDecl decl = do
     -- 
     -- check that the function doesn't call any non-reversible functions
     pure decl
 
-checkNonReversibleDecl :: Decl -> Either TCError Decl
+checkNonReversibleDecl :: Decl -> Either TypeError Decl
 checkNonReversibleDecl decl = do
     pure decl
 
-checkFunClause :: FunClause -> Either TCError FunClause
+checkFunClause :: FunClause -> Either TypeError FunClause
 checkFunClause clause = do
   pure clause
 
