@@ -27,5 +27,5 @@ checkExample fname = do
     Left err -> assertFailure ("parse " ++ path ++ ": " ++ err)
     Right prog ->
       case typeCheck prog of
-        Left err -> assertFailure ("typecheck " ++ path ++ ": " ++ err)
+        Left err -> assertFailure ("typecheck " ++ path ++ ": " ++ show err)
         Right _ -> pure ()

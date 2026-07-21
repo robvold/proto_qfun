@@ -76,6 +76,7 @@ data LeftExpr a
 -- | Surface expressions
 data Expr
   = EApp Identifier (LeftExpr Expr) -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
+  | EAppNoArg Identifier             -- quantumTeleport
   | ELet [(Pattern, Expr)] Expr
   | ECase Expr [(Pattern, Expr)] -- case arm patterns are patterns (usually @PLeftExpr@)
   | ELeftExpr (LeftExpr Expr) -- variables, literals, lists, tuples
