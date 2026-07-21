@@ -23,7 +23,7 @@ import Control.Monad.Except
 --    You shouldn't be able to pattern match on qubits, or lists of qubits.
 
 -- TODO:
--- When finished, check that the typechecker is sound and complete.
+-- When finished, check that the typechecker is sound (conmpleteness is not needed, or maybe not even possible).
 -- - Soundness: If the typechecker accepts a program, then the program is type correct, and the program will terminate.
 -- - Completeness: If the program is type correct, then the typechecker accepts it. Not normal in practice.
 -- When finished, check if there is something I have forgotten.
@@ -38,15 +38,11 @@ import Control.Monad.Except
 -- check that function calls are supplied with the correct number/type of arguments.
 
 
--- How to deal with functions that take no parameters? They are regesterd as PVar in the AST. How to handle this in the typechecker?
+-- How to deal with functions that take no parameters? They are regesterd as PVar in the AST. How to handle this in the typechecker? Solved with decl list.
 -- How to solve that the main function calls functions defined later in the program? This is mainly relevant for running/interpreting the program.
 
 -- Hmm:
 -- Det kan lønne seg med typedAST, som bygges over tid, 
--- eventuelt holder det kanskje med en reader-monad som lagrer variablene og typene. 
--- Reader/state-monad måten passer bedre til live/kill metoden, 
--- og man kan enkelt legge dette til i en monad som går igjennom hele programmet,
--- man får med andre ord samme oppførsel med en do blokk som går igjennom hele programmet.
 -- Vurder om jeg skal gå tilbake med at det ikke finnes functionner uten argumenter. Det er bare main som kan ha en egen constructør i AST. De andre kan ha () som arg, blir lettere å type-checke muligens? Men kanskje ikke verdt det
 
 
@@ -69,7 +65,10 @@ data TCState = TCState {
 }
 
 
-data TypeError = FunctionArgumentTypeError String | LienarityError String
+data TypeError 
+  = FunctionArgumentTypeError String 
+  | LienarityError String
+  | AddExistingVariableError String
     deriving (Show)
 
 type TC a = StateT TCState (Either TypeError) a
@@ -80,15 +79,16 @@ runTC m = evalStateT m (TCState {declerations = mempty, liveVar = mempty, killed
 throwTC :: TypeError -> TC a
 throwTC = lift . Left
 
+
+
 typeCheck :: Program -> Either TypeError Program
 typeCheck program = runTC $ do
     -- Adds all declerations to the state
     let declarations = addDeclerations program
     modify (\s -> s { declerations = Map.fromList declarations })
-    
-    checkDecls <- mapM checkDecl (programDecls program)
-    pure (Program checkDecls)
-
+    -- Checks all declarations
+    checkedDecls <- mapM checkDecl (programDecls program)
+    pure (Program checkedDecls)
 
 addDeclerations :: Program -> [(Identifier, FunctionTypeExpression)]
 addDeclerations program =
@@ -96,9 +96,11 @@ addDeclerations program =
 
 
 
-
+-- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
 checkDecl :: Decl -> TC Decl
-checkDecl decl = pure decl
+checkDecl decl = do
+  decls <- gets declerations
+  pure decl
 -- checkDecl :: Decl -> Either TypeError Decl
 -- checkDecl decl = do
 --     -- check signature matching input
@@ -113,6 +115,8 @@ checkDecl decl = pure decl
 --     -- remember to check that call to non-reversible functions are only made in non-reversible functions! Need to check this!
 --     --checkFunClauses <- mapM checkFunClause (declClauses decl)
 --     pure decl
+
+-- Okay, thanks. now can you tell me what to add to check that the arguments to each function clause is the same type as the function decleration? Don't change anything, just tell me what to add. Let's do it stepwise, start with easy arguments. Also, remmember functions can only have one argument (potetialy where that arguement is a tupple with multiple variables). IMportatnly just tell me using code blocks that I can copy in. Also, remember that the arguements should be stored in the liveVar map in the state. 
 
 signatureMatch :: Decl -> Maybe TypeError
 signatureMatch _decl = Nothing
@@ -140,11 +144,10 @@ checkFunClause :: FunClause -> Either TypeError FunClause
 checkFunClause clause = do
   pure clause
 
--- Maybe add in the future:
--- declInputType :: FunctionTypeExpression -> Maybe TypeExpr
--- declInputType (TNonReversibleFunctionNoArg _) = Nothing
--- declInputType (TNonReversibleFunction input _) = Just input
--- declInputType (TReversibleFunction input _) = Just input
+declInputType :: FunctionTypeExpression -> Maybe TypeExpr
+declInputType (TNonReversibleFunctionNoArg _) = Nothing
+declInputType (TNonReversibleFunction input _) = Just input
+declInputType (TReversibleFunction input _) = Just input
 
 -- declOutputType :: FunctionTypeExpression -> TypeExpr
 -- declOutputType (TNonReversibleFunctionNoArg output) = output

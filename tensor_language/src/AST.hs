@@ -47,7 +47,7 @@ data FunctionTypeExpression
   deriving (Eq, Show)
 
 data TypeExpr
-  = TConstructor Identifier
+  = TConstructor Identifier -- Constructor type constructor, e.g. Int, Bit, Qubit, etc.
   | TVec TypeExpr Integer
   | TPolymorphicVec TypeExpr
   | TTuple [TypeExpr] -- Tuple type constructor, e.g. (Int, Int)
