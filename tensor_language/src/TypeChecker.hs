@@ -1,6 +1,6 @@
 module TypeChecker (typeCheck) where
 
-import AST (Decl (..), Expr, FunClause (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..))
+import AST (Decl (..), Expr, FunClause (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), Pattern (..), LeftExpr (..))
 import qualified Data.Map as Map
 import Control.Monad.State
 import Control.Monad.Except
@@ -68,7 +68,7 @@ data TCState = TCState {
 data TypeError 
   = FunctionArgumentTypeError String 
   | LienarityError String
-  | AddExistingVariableError String
+  | DuplicateIdentifierError String
     deriving (Show)
 
 type TC a = StateT TCState (Either TypeError) a
@@ -99,8 +99,60 @@ addDeclerations program =
 -- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
 checkDecl :: Decl -> TC Decl
 checkDecl decl = do
-  decls <- gets declerations
+  _ <- mapM (checkFunClause (declInputType (declType decl))) (declClauses decl)
   pure decl
+
+
+checkFunClause :: Maybe TypeExpr -> FunClause -> TC FunClause
+checkFunClause inputType clause = do
+  resetLiveState
+  bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
+  -- later: check clauseRhs for linearity / types using liveVar
+  pure clause
+
+declInputType :: FunctionTypeExpression -> Maybe TypeExpr
+declInputType (TNonReversibleFunctionNoArg _) = Nothing
+declInputType (TNonReversibleFunction input _) = Just input
+declInputType (TReversibleFunction input _) = Just input
+
+-- declOutputType :: FunctionTypeExpression -> TypeExpr
+-- declOutputType (TNonReversibleFunctionNoArg output) = output
+-- declOutputType (TNonReversibleFunction _ output) = output
+-- declOutputType (TReversibleFunction _ output) = output
+
+addLiveVar :: Identifier -> TypeExpr -> TC ()
+addLiveVar name ty = do
+  lives <- gets liveVar
+  decls <- gets declerations
+  case (Map.lookup name lives, Map.lookup name decls) of
+    (Just _, _) -> throwTC (DuplicateIdentifierError ("variable already live: " ++ name))
+    (_, Just _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
+    (Nothing, Nothing) -> modify (\s -> s { liveVar = Map.insert name ty (liveVar s) })
+
+-- Resets state. Used after each function clause is checked.
+resetLiveState :: TC ()
+resetLiveState =
+  modify (\s -> s { liveVar = mempty, killedVar = [] })
+
+-- Match clause pattern against the function's input type (Nothing = nullary).
+bindPattern :: Maybe TypeExpr -> Pattern -> TC ()
+bindPattern Nothing PNoArg =
+  pure ()
+bindPattern Nothing _ =
+  throwTC (FunctionArgumentTypeError "nullary function must use a no-argument pattern")
+bindPattern (Just expectedType) (PLeftExpr (PVar name)) =
+  addLiveVar name expectedType
+bindPattern (Just _) PNoArg =
+  throwTC (FunctionArgumentTypeError "function with an input type cannot use a no-argument pattern")
+bindPattern (Just _) _ =
+  throwTC (FunctionArgumentTypeError "only a single variable pattern is supported for now")
+
+
+
+-----------------
+-- Old code:
+-----------------
+
 -- checkDecl :: Decl -> Either TypeError Decl
 -- checkDecl decl = do
 --     -- check signature matching input
@@ -116,40 +168,26 @@ checkDecl decl = do
 --     --checkFunClauses <- mapM checkFunClause (declClauses decl)
 --     pure decl
 
--- Okay, thanks. now can you tell me what to add to check that the arguments to each function clause is the same type as the function decleration? Don't change anything, just tell me what to add. Let's do it stepwise, start with easy arguments. Also, remmember functions can only have one argument (potetialy where that arguement is a tupple with multiple variables). IMportatnly just tell me using code blocks that I can copy in. Also, remember that the arguements should be stored in the liveVar map in the state. 
+-- signatureMatch :: Decl -> Maybe TypeError
+-- signatureMatch _decl = Nothing
 
-signatureMatch :: Decl -> Maybe TypeError
-signatureMatch _decl = Nothing
+-- isReversible :: FunctionTypeExpression -> Bool
+-- isReversible funType =
+--   case funType of
+--     TNonReversibleFunctionNoArg _ -> False
+--     TNonReversibleFunction _ _ -> False
+--     TReversibleFunction _ _ -> True
 
+-- checkReversibleDecl :: Decl -> Either TypeError Decl
+-- checkReversibleDecl decl = do
+--     -- 
+--     -- check that the function doesn't call any non-reversible functions
+--     pure decl
 
+-- checkNonReversibleDecl :: Decl -> Either TypeError Decl
+-- checkNonReversibleDecl decl = do
+--     pure decl
 
-isReversible :: FunctionTypeExpression -> Bool
-isReversible funType =
-  case funType of
-    TNonReversibleFunctionNoArg _ -> False
-    TNonReversibleFunction _ _ -> False
-    TReversibleFunction _ _ -> True
-
-checkReversibleDecl :: Decl -> Either TypeError Decl
-checkReversibleDecl decl = do
-    -- 
-    -- check that the function doesn't call any non-reversible functions
-    pure decl
-
-checkNonReversibleDecl :: Decl -> Either TypeError Decl
-checkNonReversibleDecl decl = do
-    pure decl
-
-checkFunClause :: FunClause -> Either TypeError FunClause
-checkFunClause clause = do
-  pure clause
-
-declInputType :: FunctionTypeExpression -> Maybe TypeExpr
-declInputType (TNonReversibleFunctionNoArg _) = Nothing
-declInputType (TNonReversibleFunction input _) = Just input
-declInputType (TReversibleFunction input _) = Just input
-
--- declOutputType :: FunctionTypeExpression -> TypeExpr
--- declOutputType (TNonReversibleFunctionNoArg output) = output
--- declOutputType (TNonReversibleFunction _ output) = output
--- declOutputType (TReversibleFunction _ output) = output
+-- checkFunClause :: FunClause -> Either TypeError FunClause
+-- checkFunClause clause = do
+--  pure clause
