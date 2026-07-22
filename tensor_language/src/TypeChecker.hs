@@ -134,21 +134,66 @@ resetLiveState :: TC ()
 resetLiveState =
   modify (\s -> s { liveVar = mempty, killedVar = [] })
 
+
 -- Match clause pattern against the function's input type (Nothing = nullary).
 bindPattern :: Maybe TypeExpr -> Pattern -> TC ()
 bindPattern Nothing PNoArg =
   pure ()
 bindPattern Nothing _ =
   throwTC (FunctionArgumentTypeError "nullary function must use a no-argument pattern")
-bindPattern (Just expectedType) (PLeftExpr (PVar name)) =
-  addLiveVar name expectedType
 bindPattern (Just _) PNoArg =
   throwTC (FunctionArgumentTypeError "function with an input type cannot use a no-argument pattern")
-bindPattern (Just _) _ =
-  throwTC (FunctionArgumentTypeError "only a single variable pattern is supported for now")
+bindPattern (Just expectedType) pat =
+  bindTypePattern expectedType pat
 
+-- Strip outer Pattern and match against a concrete type.
+bindTypePattern :: TypeExpr -> Pattern -> TC ()
+bindTypePattern (TParen ty) pat =
+  bindTypePattern ty pat
+bindTypePattern expectedType (PLeftExpr (PParen pat)) =
+  bindTypePattern expectedType pat
+bindTypePattern expectedType (PLeftExpr le) =
+  bindLeftPattern expectedType le
+bindTypePattern _ PNoArg =
+  throwTC (FunctionArgumentTypeError "unexpected no-argument pattern")
 
-
+-- Match a LeftExpr pattern against a concrete type.
+bindLeftPattern :: TypeExpr -> LeftExpr Pattern -> TC ()
+-- Any type can be bound to a single variable (Qubit, Bit, Int, tuple, ...).
+bindLeftPattern expectedType (PVar name) =
+  addLiveVar name expectedType
+-- ()
+bindLeftPattern TEmptyType PEmptyType =
+  pure ()
+bindLeftPattern TEmptyType _ =
+  throwTC (FunctionArgumentTypeError "expected empty pattern ()")
+bindLeftPattern _ PEmptyType =
+  throwTC (FunctionArgumentTypeError "() pattern used at non-() type")
+-- Tuple: one argument that is a tuple of sub-patterns.
+bindLeftPattern (TTuple tys) (PTuple pats)
+  | length tys == length pats =
+      mapM_ (uncurry bindTypePattern) (zip tys pats) -- uncurry lets bindTypePattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "tuple pattern has wrong arity")
+bindLeftPattern (TTuple _) _ =
+  throwTC (FunctionArgumentTypeError "expected a tuple pattern")
+bindLeftPattern _ (PTuple _) =
+  throwTC (FunctionArgumentTypeError "tuple pattern used at non-tuple type")
+-- Lists / sized vectors: leave for later.
+bindLeftPattern _ (PCons _ _) =
+  throwTC (FunctionArgumentTypeError "list patterns not supported yet")
+bindLeftPattern _ PNil =
+  throwTC (FunctionArgumentTypeError "list patterns not supported yet")
+bindLeftPattern (TVec _ _) _ =
+  throwTC (FunctionArgumentTypeError "vector types not supported yet")
+bindLeftPattern (TPolymorphicVec _) _ =
+  throwTC (FunctionArgumentTypeError "polymorphic vector types not supported yet")
+-- Literals as clause params are uncommon; reject for now.
+bindLeftPattern _ (PLit _) =
+  throwTC (FunctionArgumentTypeError "literal patterns not supported in function parameters yet")
+-- Catch-all (e.g. constructor type with a non-var pattern).
+bindLeftPattern _ _ =
+  throwTC (FunctionArgumentTypeError "pattern does not match expected type")
 -----------------
 -- Old code:
 -----------------
