@@ -171,7 +171,7 @@ pPatAtom :: Parser (LeftExpr Pattern)
 pPatAtom =
   choice
     [ pLeftEmptyType,
-      PInteger <$> try lInteger,
+      PLit <$> try lInteger,
       PVar <$> lIdentifier,
       pPatParens
     ]

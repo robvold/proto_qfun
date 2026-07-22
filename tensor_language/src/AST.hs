@@ -64,10 +64,9 @@ data Pattern
 -- I must potentially add a NoArg used function application without any arguments. 
 data LeftExpr a
   = PVar Identifier -- pattern matching on a variable (x) Maybe change this to PVarOrEAppNoArg, then let the TC fix it to the correct one.
-  | PLit Integer -- integer literal in a left expression
+  | PLit Integer -- integer literal / pattern, e.g. @qinit 2@ or case arm @0@
   | PCons  (LeftExpr a) (LeftExpr a) -- list cons (x:xs)
   | PNil -- empty list []
-  | PInteger Integer -- pattern matching on an integer, e.g. @case@ arm @0@
   | PEmptyType -- empty type constructor, e.g. ()
   | PTuple [a] -- tuple, e.g. (b0, b1)
   | PParen a -- parenthesized expression (e.g. nested expressions or patterns) 
