@@ -188,9 +188,15 @@ bindLeftPattern (TVec _ _) _ =
   throwTC (FunctionArgumentTypeError "vector types not supported yet")
 bindLeftPattern (TPolymorphicVec _) _ =
   throwTC (FunctionArgumentTypeError "polymorphic vector types not supported yet")
--- Literals as clause params are uncommon; reject for now.
+bindLeftPattern (TConstructor "Int") (PLit _) =
+  pure ()   -- no live binding
+bindLeftPattern (TConstructor "Bit") (PLit n)
+  | n == 0 || n == 1 =
+      pure ()
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
 bindLeftPattern _ (PLit _) =
-  throwTC (FunctionArgumentTypeError "literal patterns not supported in function parameters yet")
+  throwTC (FunctionArgumentTypeError "literal pattern at incompatible type")
 -- Catch-all (e.g. constructor type with a non-var pattern).
 bindLeftPattern _ _ =
   throwTC (FunctionArgumentTypeError "pattern does not match expected type")
