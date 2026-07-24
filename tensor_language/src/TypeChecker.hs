@@ -1,9 +1,8 @@
 module TypeChecker (typeCheck) where
 
-import AST (Decl (..), Expr, FunClause (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), Pattern (..), LeftExpr (..))
+import AST (Decl (..), FunClause (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..))
 import qualified Data.Map as Map
 import Control.Monad.State
-import Control.Monad.Except
 -- RFun type checker:
 
 -- The typechecker enforces three static properties that make that plausible:
@@ -38,7 +37,7 @@ import Control.Monad.Except
 -- check that function calls are supplied with the correct number/type of arguments.
 
 
--- How to deal with functions that take no parameters? They are regesterd as PVar in the AST. How to handle this in the typechecker? Solved with decl list.
+-- How to deal with functions that take no parameters? They are regesterd as PName in the AST. How to handle this in the typechecker? Solved with decl list.
 -- How to solve that the main function calls functions defined later in the program? This is mainly relevant for running/interpreting the program.
 
 -- Hmm:
@@ -148,31 +147,20 @@ bindPattern (Just expectedType) pat =
 
 -- Strip outer Pattern and match against a concrete type.
 bindTypePattern :: TypeExpr -> Pattern -> TC ()
-bindTypePattern (TParen ty) pat =
-  bindTypePattern ty pat
-bindTypePattern expectedType (PLeftExpr (PParen pat)) =
-  bindTypePattern expectedType pat
 bindTypePattern expectedType (PLeftExpr le) =
   bindLeftPattern expectedType le
 bindTypePattern _ PNoArg =
   throwTC (FunctionArgumentTypeError "unexpected no-argument pattern")
 
 -- Match a LeftExpr pattern against a concrete type.
-bindLeftPattern :: TypeExpr -> LeftExpr Pattern -> TC ()
--- Any type can be bound to a single variable (Qubit, Bit, Int, tuple, ...).
-bindLeftPattern expectedType (PVar name) =
+bindLeftPattern :: TypeExpr -> LeftExpr -> TC ()
+-- Any type can be bound to a single variable (Qubit, Bit, Nat, tuple, ...).
+bindLeftPattern expectedType (PName name) =
   addLiveVar name expectedType
--- ()
-bindLeftPattern TEmptyType PEmptyType =
-  pure ()
-bindLeftPattern TEmptyType _ =
-  throwTC (FunctionArgumentTypeError "expected empty pattern ()")
-bindLeftPattern _ PEmptyType =
-  throwTC (FunctionArgumentTypeError "() pattern used at non-() type")
 -- Tuple: one argument that is a tuple of sub-patterns.
 bindLeftPattern (TTuple tys) (PTuple pats)
   | length tys == length pats =
-      mapM_ (uncurry bindTypePattern) (zip tys pats) -- uncurry lets bindTypePattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
+      mapM_ (uncurry bindLeftPattern) (zip tys pats) -- uncurry lets bindLeftPattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
   | otherwise =
       throwTC (FunctionArgumentTypeError "tuple pattern has wrong arity")
 bindLeftPattern (TTuple _) _ =
@@ -188,18 +176,18 @@ bindLeftPattern (TVec _ _) _ =
   throwTC (FunctionArgumentTypeError "vector types not supported yet")
 bindLeftPattern (TPolymorphicVec _) _ =
   throwTC (FunctionArgumentTypeError "polymorphic vector types not supported yet")
-bindLeftPattern (TConstructor "Int") (PLit _) =
+bindLeftPattern (TPrim TNat) (PLitUnresolved _) =
   pure ()   -- no live binding
-bindLeftPattern (TConstructor "Bit") (PLit n)
+bindLeftPattern (TPrim TBit) (PLitUnresolved n)
   | n == 0 || n == 1 =
       pure ()
   | otherwise =
       throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
-bindLeftPattern _ (PLit _) =
+bindLeftPattern _ (PLitUnresolved _) =
   throwTC (FunctionArgumentTypeError "literal pattern at incompatible type")
--- Catch-all (e.g. constructor type with a non-var pattern).
-bindLeftPattern _ _ =
-  throwTC (FunctionArgumentTypeError "pattern does not match expected type")
+-- Function/constructor application in patterns: leave for later.
+bindLeftPattern _ (PApply _ _) =
+  throwTC (FunctionArgumentTypeError "application patterns not supported yet")
 -----------------
 -- Old code:
 -----------------
