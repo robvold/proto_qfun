@@ -71,7 +71,7 @@ data LeftExpr
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
   | PLitUnresolved Integer -- unresolved numeric literal (Nat or Bit)
-  | PApply Identifier LeftExpr -- Function or constructor application, e.g. @CNOT [q1, q2]@ or @I q2'@
+  | PApply Identifier LeftExpr -- Function or constructor application, e.g. @CNOT [q1, q2]@ or @S Z@
 -- | PParen a -- parenthesized expression (e.g. nested expressions or patterns) 
   deriving (Eq, Show)
 
