@@ -89,6 +89,10 @@ lSymbol s = lexeme $ void $ try (chunk s)
 parens :: Parser a -> Parser a
 parens = between (lSymbol "(") (spaceOrLineComment *> lSymbol ")")
 
+-- | Parse @p@ between @[@ and @]@; newlines/comments allowed before @]@.
+brackets :: Parser a -> Parser a
+brackets = between (lSymbol "[") (spaceOrLineComment *> lSymbol "]")
+
 -- | Single colon for list cons / pattern cons, not part of @::@.
 lColonCons :: Parser ()
 lColonCons = lexeme $ lSymbol ":" <* notFollowedBy (satisfy (== ':'))
@@ -131,12 +135,8 @@ pTypeAtomSimple = do
     "Qubit" -> pure (TPrim TQubit)
     _ -> fail $ "unknown type: " ++ name
   choice
-    [ try $ do
-        lSymbol "["
-        choice
-          [ TVec t <$> (lInteger <* lSymbol "]"),
-            TPolymorphicVec t <$ lSymbol "]"
-          ],
+    [ try $ TVec t <$> brackets lInteger,
+      try $ TPolymorphicVec t <$ brackets (pure ()),
       pure t
     ]
 
@@ -160,16 +160,15 @@ pLeftAtom =
     ]
 
 pLeftList :: Parser LeftExpr
-pLeftList = do
-  lSymbol "["
-  choice
-    [ PNil <$ lSymbol "]",
-      do
-        e <- pLeftExpr
-        rest <- many (lSymbol "," *> pLeftExpr)
-        lSymbol "]"
-        pure $ listLeftExpr (e : rest)
-    ]
+pLeftList =
+  brackets $
+    choice
+      [ try $ do
+          e <- pLeftExpr
+          rest <- many (lSymbol "," *> pLeftExpr)
+          pure $ listLeftExpr (e : rest),
+        pure PNil
+      ]
 
 -- | Application / constructor args: list, literal, name, or parenthesized left-expr
 -- (not bare cons, so @f x : xs@ is @(f x) : xs@).
