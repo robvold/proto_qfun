@@ -143,14 +143,14 @@ pTypeAtomSimple = do
 -- Patterns
 -- Patterns and left expressions (no application on patterns)
 -- Bracket lists [q0, q1] and cons patterns x:xs desugar to the same AST.
--- TODO: Clean up pattern/left expression/expression parser, as many functions are duplicated. 
+-- TODO: Clean up pattern/left expression/expression parser, as many functions are duplicated.
 pPattern :: Parser Pattern
 pPattern = PLeftExpr <$> pPatLeftExpr
 
-pPatLeftExpr :: Parser (LeftExpr Pattern)
+pPatLeftExpr :: Parser LeftExpr
 pPatLeftExpr = pPatList <|> pPatCons
 
-pPatList :: Parser (LeftExpr Pattern)
+pPatList :: Parser LeftExpr
 pPatList = do
   lSymbol "["
   choice
@@ -162,47 +162,43 @@ pPatList = do
         pure $ listLeftExpr (p : rest)
     ]
 
-pPatCons :: Parser (LeftExpr Pattern)
+pPatCons :: Parser LeftExpr
 pPatCons = makeExprParser pPatAtom [[InfixR (PCons <$ lColonCons)]]
 
-pPatAtom :: Parser (LeftExpr Pattern)
+pPatAtom :: Parser LeftExpr
 pPatAtom =
   choice
-    [ PLit <$> try lInteger,
-      PVar <$> lIdentifier,
+    [ PLitUnresolved <$> try lInteger,
+      PName <$> lIdentifier,
       pPatParens
     ]
 
 -- | Parentheses on patterns: grouping is stripped; tuples desugar to @PTuple@.
-pPatParens :: Parser (LeftExpr Pattern)
+pPatParens :: Parser LeftExpr
 pPatParens =
   try $
     do
       lSymbol "("
       p <- pPatLeftExpr
-      choice[ 
-        do
-          spaceOrLineComment
-          lSymbol ")"
-          pure p,
-        do
-          rest <- some (lSymbol "," *> pPatAsPattern)
-          spaceOrLineComment
-          lSymbol ")"
-          pure (tupleLeftExpr (PLeftExpr p : rest)) 
+      choice
+        [ do
+            spaceOrLineComment
+            lSymbol ")"
+            pure p,
+          do
+            rest <- some (lSymbol "," *> pPatLeftExpr)
+            spaceOrLineComment
+            lSymbol ")"
+            pure (tupleLeftExpr (p : rest))
         ]
 
--- | Pattern form used for tuple elements (@(x, y)@ arms).
-pPatAsPattern :: Parser Pattern
-pPatAsPattern = PLeftExpr <$> pPatLeftExpr
-
 -- ---------------------------------------------------------------------------
--- Left-expression arguments (@LeftExpr Expr@) for application and list cells
+-- Left-expression arguments for application and list cells
 
-pAppArg :: Parser (LeftExpr Expr)
+pAppArg :: Parser LeftExpr
 pAppArg = pAppArgList <|> pAppArgAtom
 
-pAppArgList :: Parser (LeftExpr Expr)
+pAppArgList :: Parser LeftExpr
 pAppArgList = do
   lSymbol "["
   choice
@@ -214,59 +210,59 @@ pAppArgList = do
         pure $ listLeftExpr (e : rest)
     ]
 
-pAppArgAtom :: Parser (LeftExpr Expr)
+pAppArgAtom :: Parser LeftExpr
 pAppArgAtom =
   choice
-    [ PLit <$> try lInteger,
-      PVar <$> lIdentifier,
+    [ PLitUnresolved <$> try lInteger,
+      PName <$> lIdentifier,
       pAppArgParens
     ]
 
 -- | Parenthesized application argument (e.g. @(qinit 2)@, @(I q1)@).
-pAppArgParens :: Parser (LeftExpr Expr)
+pAppArgParens :: Parser LeftExpr
 pAppArgParens =
   try $
     do
       lSymbol "("
-      e <- pExpr
+      e <- pLeftExprElem
       spaceOrLineComment
       lSymbol ")"
-      pure (PParen e)
+      pure e
 
--- | List / cons cell at expression level; may embed full @Expr@ via @PParen@.
-pLeftExprElem :: Parser (LeftExpr Expr)
+-- | List / cons cell at expression level.
+pLeftExprElem :: Parser LeftExpr
 pLeftExprElem = pAppArgList <|> pLeftExprCons
 
-pLeftExprCons :: Parser (LeftExpr Expr)
+pLeftExprCons :: Parser LeftExpr
 pLeftExprCons = makeExprParser pLeftExprAtom [[InfixR (PCons <$ lColonCons)]]
 
-pLeftExprAtom :: Parser (LeftExpr Expr)
+pLeftExprAtom :: Parser LeftExpr
 pLeftExprAtom =
   choice
-    [ PLit <$> try lInteger,
+    [ PLitUnresolved <$> try lInteger,
       try pLeftExprApp,
-      PVar <$> lIdentifier,
+      PName <$> lIdentifier,
       pLeftExprParens
     ]
 
--- | Application inside a list cell, stored as @PParen (EApp ...)@.
-pLeftExprApp :: Parser (LeftExpr Expr)
+-- | Application inside a list cell, e.g. @meas (I q1)@.
+pLeftExprApp :: Parser LeftExpr
 pLeftExprApp = do
   fn <- lIdentifier
   horizontalSpace
   arg <- pAppArg
-  pure (PParen (EApp fn arg))
+  pure (PApply fn arg)
 
 -- | Parenthesized list cell (e.g. @(I q1)@ inside @[0, meas (I q1)]@).
-pLeftExprParens :: Parser (LeftExpr Expr)
+pLeftExprParens :: Parser LeftExpr
 pLeftExprParens =
   try $
     do
       lSymbol "("
-      e <- pExpr
+      e <- pLeftExprElem
       spaceOrLineComment
       lSymbol ")"
-      pure (PParen e)
+      pure e
 
 -- ---------------------------------------------------------------------------
 -- Expressions
@@ -297,9 +293,8 @@ pExprCons = makeExprParser pExprAtomic [[InfixR (leCons <$ lColonCons)]]
   where
     leCons e1 e2 = ELeftExpr (PCons (exprAsLeftExpr e1) (exprAsLeftExpr e2))
 
-exprAsLeftExpr :: Expr -> LeftExpr Expr
+exprAsLeftExpr :: Expr -> LeftExpr
 exprAsLeftExpr (ELeftExpr le) = le
-exprAsLeftExpr (EApp fn arg) = PParen (EApp fn arg)
 exprAsLeftExpr e =
   error $
     "internal parser error: expected a left expression, got: "
@@ -324,22 +319,22 @@ pExprAtomic =
       pExprParens,
       pExprVarOrApp,
       pExprList,
-      ELeftExpr . PLit <$> try lInteger
+      ELeftExpr . PLitUnresolved <$> try lInteger
     ]
 
--- | @([0, 0], I q2')@ — expression-level tuple (elements are full @Expr@).
+-- | @([0, 0], I q2')@ — tuple elements are left-expressions.
 pExprTupleInParens :: Parser Expr
 pExprTupleInParens =
   try $
     do
       lSymbol "("
-      e <- pExprAtomic
-      rest <- some (lSymbol "," *> pExprAtomic)
+      e <- pLeftExprElem
+      rest <- some (lSymbol "," *> pLeftExprElem)
       spaceOrLineComment
       lSymbol ")"
       pure (tupleExpr (e : rest))
 
--- | @(...)@ around @case@ / @let@ — stored as @ELeftExpr (PParen ...)@.
+-- | @(...)@ around @case@ / @let@ — parentheses stripped.
 pExprGrouped :: Parser Expr
 pExprGrouped =
   try $
@@ -348,7 +343,7 @@ pExprGrouped =
       e <- choice [pExprCase, pExprLet]
       spaceOrLineComment
       lSymbol ")"
-      pure (ELeftExpr (PParen e))
+      pure e
 
 -- | Other parentheses: grouping only, stripped (e.g. @(I q2')@, @(meas x : xs)@).
 pExprParens :: Parser Expr
@@ -369,26 +364,26 @@ pExprVarOrApp =
         fn <- lIdentifier
         horizontalSpace
         arg <- pAppArg
-        pure (EApp fn arg),
-      ELeftExpr . PVar <$> lIdentifier
+        pure (ELeftExpr (PApply fn arg)),
+      ELeftExpr . PName <$> lIdentifier
     ]
 
-pLetBindings :: Parser [(Pattern, Expr)]
+pLetBindings :: Parser [(LeftExpr, Expr)]
 pLetBindings =
   some $
     try $
       do
         spaceOrLineComment
         notFollowedBy (lKeyword "in")
-        (,) <$> pPattern <*> (lSymbol "=" *> pExprSimple)
+        (,) <$> pPatLeftExpr <*> (lSymbol "=" *> pExprSimple)
 
-pCaseArms :: Parser [(Pattern, Expr)]
+pCaseArms :: Parser [(LeftExpr, Expr)]
 pCaseArms =
   some $
     try $
       do
         spaceOrLineComment
-        (,) <$> pPattern <*> (lSymbol "->" *> spaceOrLineComment *> pExpr)
+        (,) <$> pPatLeftExpr <*> (lSymbol "->" *> spaceOrLineComment *> pExpr)
 
 -- ---------------------------------------------------------------------------
 -- Declarations and programs
