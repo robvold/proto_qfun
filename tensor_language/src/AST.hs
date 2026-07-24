@@ -52,11 +52,11 @@ data PrimType = TProgram | TNat | TBit | TQubit
 
 data TypeExpr
   = TPrim PrimType  
-  -- | TConstructor Identifier -- Constructor type constructor, only usefull for programmer specified types.
   | TVec TypeExpr Integer
   | TPolymorphicVec TypeExpr
   | TTuple [TypeExpr] -- Tuple type constructor, e.g. (Int, Int)
   -- | TParen TypeExpr -- Change to FunctionTypeExpression? -- Add if higher order functions are added.
+  -- | TConstructor Identifier -- Constructor type constructor, only usefull for programmer specified types.
   deriving  (Eq, Show)
 
 -- | Patterns: a single @LeftExpr@, or @PNoArg@ for nullary clauses (@main = …@).
