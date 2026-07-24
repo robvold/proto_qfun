@@ -7,12 +7,14 @@ module TypedAST (
   FunClause (..),
   FunctionTypeExpression (..),
   TypeExpr (..),
+  PrimType (..),
   LeftExpr (..),
   Expr (..),
   Pattern (..),
+  DataType (..),
 ) where
 
-import Types (Nat(..), Bit)
+import Types (Bit, Nat (..))
 
 
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).
@@ -43,7 +45,7 @@ data FunctionTypeExpression
   | TReversibleFunction TypeExpr TypeExpr
   deriving (Eq, Show)
 
-data PrimType = TNat | TBit | TQubit
+data PrimType = TProgram | TNat | TBit | TQubit  
   deriving (Eq, Show)
 
 data TypeExpr
@@ -65,7 +67,8 @@ data LeftExpr
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
   | PDataType DataType
-  | PApplyConstructor Identifier LeftExpr -- Constructor application, e.g. @S Z@
+  | PApplyConstructor Identifier LeftExpr -- Constructor application, e.g. @S x@
+  | PApplyFunction Identifier LeftExpr -- Function application in left position, e.g. list cell @meas q@
   deriving (Eq, Show)
 
 data DataType
@@ -77,12 +80,16 @@ data DataType
 -- | Surface expressions
 data Expr
   = EAppFunction Identifier Expr -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
-  | EAppFunctionNoArg Identifier             -- quantumTeleport
+  | EAppFunctionNoArg Identifier -- quantumTeleport
   | ELetExpr [(Pattern, Expr)] Expr
   | ECase Expr [(Pattern, Expr)] -- case arm patterns are patterns (usually @PLeftExpr@)
   | ELeftExpr (LeftExpr) -- variables, literals, lists, tuples
   deriving (Eq, Show)
 
+
+-- TODO:
+-- Remove any duplicates from the untyped AST.
+-- Do this after TC is done.
 
 -- From Old TypedAST.hs:
 -- -- | A fully checked program with input/output types recorded on each declaration.
