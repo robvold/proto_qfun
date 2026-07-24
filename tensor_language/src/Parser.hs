@@ -8,6 +8,7 @@ import AST
     Identifier,
     LeftExpr (..),
     Pattern (..),
+    PrimType (..),
     Program (..),
     TypeExpr (..),
     listExpr,
@@ -89,16 +90,11 @@ lSymbol s = lexeme $ void $ try (chunk s)
 lColonCons :: Parser ()
 lColonCons = lexeme $ lSymbol ":" <* notFollowedBy (satisfy (== ':'))
 
--- | Surface @()@ as @PEmptyType@ (patterns, expressions, application args).
-pLeftEmptyType :: Parser (LeftExpr a)
-pLeftEmptyType =
-  PEmptyType <$ try (lSymbol "(" *> lSymbol ")")
-
 -- ---------------------------------------------------------------------------
 -- Types
 --
 -- Declaration types: bare type, @->@, or @<->@ with a single type (or tuple) on
--- each side.
+-- each side. Parentheses around a single type are stripped; @()@ is not a type.
 
 pFunctionTypeExpr :: Parser FunctionTypeExpression
 pFunctionTypeExpr = do
@@ -117,20 +113,22 @@ pTypeParens =
   try $
     do
       lSymbol "("
-      choice
-        [ TEmptyType <$ try (lSymbol ")"),
-          do
-            t <- pTypeAtomSimple
-            rest <- many (try (lSymbol "," *> pTypeAtomSimple))
-            lSymbol ")"
-            case rest of
-              [] -> pure (TParen t)
-              _ -> pure (TTuple (t : rest))
-        ]
+      t <- pTypeAtomSimple
+      rest <- many (try (lSymbol "," *> pTypeAtomSimple))
+      lSymbol ")"
+      case rest of
+        [] -> pure t
+        _ -> pure (TTuple (t : rest))
 
 pTypeAtomSimple :: Parser TypeExpr
 pTypeAtomSimple = do
-  t <- TConstructor <$> lIdentifier
+  name <- lIdentifier
+  t <- case name of
+    "Program" -> pure (TPrim TProgram)
+    "Nat" -> pure (TPrim TNat)
+    "Bit" -> pure (TPrim TBit)
+    "Qubit" -> pure (TPrim TQubit)
+    _ -> fail $ "unknown type: " ++ name
   choice
     [ try $ do
         lSymbol "["
@@ -170,8 +168,7 @@ pPatCons = makeExprParser pPatAtom [[InfixR (PCons <$ lColonCons)]]
 pPatAtom :: Parser (LeftExpr Pattern)
 pPatAtom =
   choice
-    [ pLeftEmptyType,
-      PLit <$> try lInteger,
+    [ PLit <$> try lInteger,
       PVar <$> lIdentifier,
       pPatParens
     ]
@@ -220,8 +217,7 @@ pAppArgList = do
 pAppArgAtom :: Parser (LeftExpr Expr)
 pAppArgAtom =
   choice
-    [ pLeftEmptyType,
-      PLit <$> try lInteger,
+    [ PLit <$> try lInteger,
       PVar <$> lIdentifier,
       pAppArgParens
     ]
@@ -232,14 +228,10 @@ pAppArgParens =
   try $
     do
       lSymbol "("
-      choice
-        [ PEmptyType <$ try (spaceOrLineComment *> lSymbol ")"),
-          do
-            e <- pExpr
-            spaceOrLineComment
-            lSymbol ")"
-            pure (PParen e)
-        ]
+      e <- pExpr
+      spaceOrLineComment
+      lSymbol ")"
+      pure (PParen e)
 
 -- | List / cons cell at expression level; may embed full @Expr@ via @PParen@.
 pLeftExprElem :: Parser (LeftExpr Expr)
@@ -251,8 +243,7 @@ pLeftExprCons = makeExprParser pLeftExprAtom [[InfixR (PCons <$ lColonCons)]]
 pLeftExprAtom :: Parser (LeftExpr Expr)
 pLeftExprAtom =
   choice
-    [ pLeftEmptyType,
-      PLit <$> try lInteger,
+    [ PLit <$> try lInteger,
       try pLeftExprApp,
       PVar <$> lIdentifier,
       pLeftExprParens
@@ -272,14 +263,10 @@ pLeftExprParens =
   try $
     do
       lSymbol "("
-      choice
-        [ PEmptyType <$ try (spaceOrLineComment *> lSymbol ")"),
-          do
-            e <- pExpr
-            spaceOrLineComment
-            lSymbol ")"
-            pure (PParen e)
-        ]
+      e <- pExpr
+      spaceOrLineComment
+      lSymbol ")"
+      pure (PParen e)
 
 -- ---------------------------------------------------------------------------
 -- Expressions
@@ -332,8 +319,7 @@ pExprList =
 pExprAtomic :: Parser Expr
 pExprAtomic =
   choice
-    [ ELeftExpr <$> pLeftEmptyType,
-      pExprGrouped,
+    [ pExprGrouped,
       pExprTupleInParens,
       pExprParens,
       pExprVarOrApp,
@@ -370,15 +356,11 @@ pExprParens =
   try $
     do
       lSymbol "("
-      choice
-        [ ELeftExpr PEmptyType <$ try (spaceOrLineComment *> lSymbol ")"),
-          do
-            notFollowedBy (choice [lKeyword "case", lKeyword "let"])
-            e <- pExprSimple
-            spaceOrLineComment
-            lSymbol ")"
-            pure e
-        ]
+      notFollowedBy (choice [lKeyword "case", lKeyword "let"])
+      e <- pExprSimple
+      spaceOrLineComment
+      lSymbol ")"
+      pure e
 
 pExprVarOrApp :: Parser Expr
 pExprVarOrApp =
