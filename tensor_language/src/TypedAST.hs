@@ -66,9 +66,7 @@ data LeftExpr
   | PCons LeftExpr LeftExpr -- list cons (x:xs)
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
-  | PDataType DataType
-  | PApplyConstructor Identifier LeftExpr -- Constructor application, e.g. @S x@
-  | PApplyFunction Identifier LeftExpr -- Function application in left position, e.g. list cell @meas q@
+  | PDataType DataType -- constructor application, e.g. @Z@ or @S Z@
   deriving (Eq, Show)
 
 data DataType
