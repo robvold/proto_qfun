@@ -1,6 +1,7 @@
 module TypeChecker (typeCheck) where
 
 import AST (Decl (..), FunClause (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..))
+import TypeCheck.Monad (TCState (..), TypeError (..), TC, runTC, throwTC)
 import qualified Data.Map as Map
 import Control.Monad.State
 -- RFun type checker:
@@ -56,29 +57,6 @@ import Control.Monad.State
 -- Dersom input er tupple, må argumentet enten være en enkel var-navn, eller en (a,b), der a og b matcher typen til func
 -- 2. Sjekk at funksjonene er lineære, og at qinit kun brukes i non-reversible funksjoner.
 -- For å sjekke linear bruk av variabler, brukes samme live, killed strategi som i RFuns typechecker.
-
-data TCState = TCState {
-    declerations :: Map.Map Identifier FunctionTypeExpression,
-    liveVar :: Map.Map Identifier TypeExpr, -- live variables
-    killedVar :: [Identifier] -- killed variables
-}
-
-
-data TypeError 
-  = FunctionArgumentTypeError String 
-  | LienarityError String
-  | DuplicateIdentifierError String
-    deriving (Show)
-
-type TC a = StateT TCState (Either TypeError) a
-
-runTC :: TC a -> Either TypeError a
-runTC m = evalStateT m (TCState {declerations = mempty, liveVar = mempty, killedVar = []})
-
-throwTC :: TypeError -> TC a
-throwTC = lift . Left
-
-
 
 typeCheck :: Program -> Either TypeError Program
 typeCheck program = runTC $ do
