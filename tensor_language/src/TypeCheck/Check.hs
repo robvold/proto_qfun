@@ -1,0 +1,144 @@
+module TypeCheck.Check (
+  checkDecl,
+) where
+
+import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..))
+import TypeCheck.Monad (TCState (..), TypeError (..), TC, throwTC)
+import qualified Data.Map as Map
+import Control.Monad.State
+
+-- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
+checkDecl :: Decl -> TC Decl
+checkDecl decl = do
+  _ <- mapM (checkFunClause (declInputType (declType decl))) (declClauses decl)
+  pure decl
+
+
+checkFunClause :: Maybe TypeExpr -> FunClause -> TC FunClause
+checkFunClause inputType clause = do
+  resetLiveState
+  bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
+  -- later: check clauseRhs for linearity / types using liveVar
+  pure clause
+
+declInputType :: FunctionTypeExpression -> Maybe TypeExpr
+declInputType (TNonReversibleFunctionNoArg _) = Nothing
+declInputType (TNonReversibleFunction input _) = Just input
+declInputType (TReversibleFunction input _) = Just input
+
+-- declOutputType :: FunctionTypeExpression -> TypeExpr
+-- declOutputType (TNonReversibleFunctionNoArg output) = output
+-- declOutputType (TNonReversibleFunction _ output) = output
+-- declOutputType (TReversibleFunction _ output) = output
+
+addLiveVar :: Identifier -> TypeExpr -> TC ()
+addLiveVar name ty = do
+  lives <- gets liveVar
+  decls <- gets declerations
+  case (Map.lookup name lives, Map.lookup name decls) of
+    (Just _, _) -> throwTC (DuplicateIdentifierError ("variable already live: " ++ name))
+    (_, Just _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
+    (Nothing, Nothing) -> modify (\s -> s { liveVar = Map.insert name ty (liveVar s) })
+
+-- Resets state. Used after each function clause is checked.
+resetLiveState :: TC ()
+resetLiveState =
+  modify (\s -> s { liveVar = mempty, killedVar = [] })
+
+
+-- Match clause pattern against the function's input type (Nothing = nullary).
+bindPattern :: Maybe TypeExpr -> Pattern -> TC ()
+bindPattern Nothing PNoArg =
+  pure ()
+bindPattern Nothing _ =
+  throwTC (FunctionArgumentTypeError "nullary function must use a no-argument pattern")
+bindPattern (Just _) PNoArg =
+  throwTC (FunctionArgumentTypeError "function with an input type cannot use a no-argument pattern")
+bindPattern (Just expectedType) pat =
+  bindTypePattern expectedType pat
+
+-- Strip outer Pattern and match against a concrete type.
+bindTypePattern :: TypeExpr -> Pattern -> TC ()
+bindTypePattern expectedType (PLeftExpr le) =
+  bindLeftPattern expectedType le
+bindTypePattern _ PNoArg =
+  throwTC (FunctionArgumentTypeError "unexpected no-argument pattern")
+
+-- Match a LeftExpr pattern against a concrete type.
+bindLeftPattern :: TypeExpr -> LeftExpr -> TC ()
+-- Any type can be bound to a single variable (Qubit, Bit, Nat, tuple, ...).
+bindLeftPattern expectedType (PName name) =
+  addLiveVar name expectedType
+-- Tuple: one argument that is a tuple of sub-patterns.
+bindLeftPattern (TTuple tys) (PTuple pats)
+  | length tys == length pats =
+      mapM_ (uncurry bindLeftPattern) (zip tys pats) -- uncurry lets bindLeftPattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "tuple pattern has wrong arity")
+bindLeftPattern (TTuple _) _ =
+  throwTC (FunctionArgumentTypeError "expected a tuple pattern")
+bindLeftPattern _ (PTuple _) =
+  throwTC (FunctionArgumentTypeError "tuple pattern used at non-tuple type")
+-- Lists / sized vectors: leave for later.
+bindLeftPattern _ (PCons _ _) =
+  throwTC (FunctionArgumentTypeError "list patterns not supported yet")
+bindLeftPattern _ PNil =
+  throwTC (FunctionArgumentTypeError "list patterns not supported yet")
+bindLeftPattern (TVec _ _) _ =
+  throwTC (FunctionArgumentTypeError "vector types not supported yet")
+bindLeftPattern (TPolymorphicVec _) _ =
+  throwTC (FunctionArgumentTypeError "polymorphic vector types not supported yet")
+bindLeftPattern (TPrim TNat) (PLitUnresolved _) =
+  pure ()   -- no live binding
+bindLeftPattern (TPrim TBit) (PLitUnresolved n)
+  | n == 0 || n == 1 =
+      pure ()
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
+bindLeftPattern _ (PLitUnresolved _) =
+  throwTC (FunctionArgumentTypeError "literal pattern at incompatible type")
+-- Function/constructor application in patterns: leave for later.
+bindLeftPattern _ (PApply _ _) =
+  throwTC (FunctionArgumentTypeError "application patterns not supported yet")
+-----------------
+-- Old code:
+-----------------
+
+-- checkDecl :: Decl -> Either TypeError Decl
+-- checkDecl decl = do
+--     -- check signature matching input
+--     maybe (pure ()) Left (signatureMatch decl)
+--     -- what to do with signature? Should I save it in some state?
+--     -- check linear use of input parameters and live/killed variables
+--     let rev = isReversible (declType decl)
+--     case rev of
+--         True -> checkReversibleDecl decl
+--         False -> checkNonReversibleDecl decl
+--     -- run two different functions depending on if the function is reversible or not
+--     -- remember to check that call to non-reversible functions are only made in non-reversible functions! Need to check this!
+--     --checkFunClauses <- mapM checkFunClause (declClauses decl)
+--     pure decl
+
+-- signatureMatch :: Decl -> Maybe TypeError
+-- signatureMatch _decl = Nothing
+
+-- isReversible :: FunctionTypeExpression -> Bool
+-- isReversible funType =
+--   case funType of
+--     TNonReversibleFunctionNoArg _ -> False
+--     TNonReversibleFunction _ _ -> False
+--     TReversibleFunction _ _ -> True
+
+-- checkReversibleDecl :: Decl -> Either TypeError Decl
+-- checkReversibleDecl decl = do
+--     -- 
+--     -- check that the function doesn't call any non-reversible functions
+--     pure decl
+
+-- checkNonReversibleDecl :: Decl -> Either TypeError Decl
+-- checkNonReversibleDecl decl = do
+--     pure decl
+
+-- checkFunClause :: FunClause -> Either TypeError FunClause
+-- checkFunClause clause = do
+--  pure clause

@@ -64,6 +64,8 @@ library
       TypedAST
       TypeChecker
       TypeCheck.Monad
+      TypeCheck.Check
+      TypeCheck.Elaborate
 
     build-depends:
         base ^>=4.22.0.0,
