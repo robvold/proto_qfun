@@ -29,33 +29,33 @@ bellPairMeasureExpected =
   Program
     [ Decl
         { declIdentifier = "main"
-        , declType = TNonReversibleFunctionNoArg (TConstructor "Program")
+        , declType = TNonReversibleFunctionNoArg (TPrim TProgram)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PVar "bellPairMeasure")
+                , clauseRhs = ELeftExpr (PName "bellPairMeasure")
                 }
             ]
         }
     , Decl
         { declIdentifier = "bellPairMeasure"
-        , declType = TNonReversibleFunctionNoArg (TVec (TConstructor "Bit") 2)
+        , declType = TNonReversibleFunctionNoArg (TVec (TPrim TBit) 2)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
                 , clauseRhs =
                     ELet
-                      [ ( PLeftExpr (PCons (PVar "q0") (PCons (PVar "q1") PNil))
-                        , EApp "qinit" (PLit 2)
+                      [ ( PCons (PName "q0") (PCons (PName "q1") PNil)
+                        , ELeftExpr (PApply "qinit" (PLitUnresolved 2))
                         )
-                      , ( PLeftExpr (PVar "q0'")
-                        , EApp "H" (PVar "q0")
+                      , ( PName "q0'"
+                        , ELeftExpr (PApply "H" (PName "q0"))
                         )
-                      , ( PLeftExpr (PVar "q'")
-                        , EApp "CNOT" (PCons (PVar "q0'") (PCons (PVar "q1") PNil))
+                      , ( PName "q'"
+                        , ELeftExpr (PApply "CNOT" (PCons (PName "q0'") (PCons (PName "q1") PNil)))
                         )
                       ]
-                      (EApp "measure" (PVar "q'"))
+                      (ELeftExpr (PApply "measure" (PName "q'")))
                 }
             ]
         }
@@ -66,27 +66,32 @@ entanglementExpected =
   Program
     [ Decl
         { declIdentifier = "main"
-        , declType = TNonReversibleFunctionNoArg (TConstructor "Program")
+        , declType = TNonReversibleFunctionNoArg (TPrim TProgram)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = EApp "createGHZ" (PParen (EApp "qinit" (PLit 2)))
+                , clauseRhs =
+                    ELeftExpr
+                      ( PApply
+                          "createGHZ"
+                          (PApply "qinit" (PLitUnresolved 2))
+                      )
                 }
             ]
         }
     , Decl
         { declIdentifier = "createGHZ"
-        , declType = TReversibleFunction (TVec (TConstructor "Qubit") 2) (TVec (TConstructor "Qubit") 2)
+        , declType = TReversibleFunction (TVec (TPrim TQubit) 2) (TVec (TPrim TQubit) 2)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PCons (PVar "q0") (PCons (PVar "q1") PNil))
+                { clauseParams = PLeftExpr (PCons (PName "q0") (PCons (PName "q1") PNil))
                 , clauseRhs =
                     ELet
-                      [ ( PLeftExpr (PVar "q0'")
-                        , EApp "H" (PVar "q0")
+                      [ ( PName "q0'"
+                        , ELeftExpr (PApply "H" (PName "q0"))
                         )
                       ]
-                      (EApp "CNOT" (PCons (PVar "q0'") (PCons (PVar "q1") PNil)))
+                      (ELeftExpr (PApply "CNOT" (PCons (PName "q0'") (PCons (PName "q1") PNil))))
                 }
             ]
         }

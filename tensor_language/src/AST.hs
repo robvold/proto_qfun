@@ -10,6 +10,7 @@ module AST (
   LeftExpr (..),
   Expr (..),
   Pattern (..),
+  PrimType (..),
   listExpr,
   listLeftExpr,
   listPattern,
@@ -46,63 +47,64 @@ data FunctionTypeExpression
   | TReversibleFunction TypeExpr TypeExpr
   deriving (Eq, Show)
 
+data PrimType = TProgram | TNat | TBit | TQubit
+  deriving (Eq, Show)
+
 data TypeExpr
-  = TConstructor Identifier -- Constructor type constructor, e.g. Int, Bit, Qubit, etc.
+  = TPrim PrimType  
   | TVec TypeExpr Integer
   | TPolymorphicVec TypeExpr
   | TTuple [TypeExpr] -- Tuple type constructor, e.g. (Int, Int)
-  | TParen TypeExpr -- Change to FunctionTypeExpression?
-  | TEmptyType -- Empty type constructor, e.g. ()
+  -- | TParen TypeExpr -- Change to FunctionTypeExpression? -- Add if higher order functions are added.
+  -- | TConstructor Identifier -- Constructor type constructor, only usefull for programmer specified types.
   deriving  (Eq, Show)
 
 -- | Patterns: a single @LeftExpr@, or @PNoArg@ for nullary clauses (@main = …@).
 data Pattern
-  = PLeftExpr (LeftExpr Pattern)
+  = PLeftExpr LeftExpr
   | PNoArg -- pattern matching on a no-argument function, e.g. main = ...
   deriving (Eq, Show)
 
--- I must potentially add a NoArg used function application without any arguments. 
-data LeftExpr a
-  = PVar Identifier -- pattern matching on a variable (x) Maybe change this to PVarOrEAppNoArg, then let the TC fix it to the correct one.
-  | PLit Integer -- integer literal / pattern, e.g. @qinit 2@ or case arm @0@
-  | PCons  (LeftExpr a) (LeftExpr a) -- list cons (x:xs)
+data LeftExpr
+  = PName Identifier -- Variable name (x), or nullary function application.
+  | PCons LeftExpr LeftExpr -- list cons (x:xs)
   | PNil -- empty list []
-  | PEmptyType -- empty type constructor, e.g. ()
-  | PTuple [a] -- tuple, e.g. (b0, b1)
-  | PParen a -- parenthesized expression (e.g. nested expressions or patterns) 
+  | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
+  | PLitUnresolved Integer -- unresolved numeric literal (Nat or Bit)
+  | PApply Identifier LeftExpr -- Function or constructor application, e.g. @CNOT [q1, q2]@ or @S Z@
+-- | PParen a -- parenthesized expression (e.g. nested expressions or patterns) 
   deriving (Eq, Show)
+
 
 -- | Surface expressions
 data Expr
-  = EApp Identifier (LeftExpr Expr) -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
-  | EAppNoArg Identifier             -- quantumTeleport
-  | ELet [(Pattern, Expr)] Expr
-  | ECase Expr [(Pattern, Expr)] -- case arm patterns are patterns (usually @PLeftExpr@)
-  | ELeftExpr (LeftExpr Expr) -- variables, literals, lists, tuples
+  = ELet [(LeftExpr, Expr)] Expr
+  | ECase Expr [(LeftExpr, Expr)] -- case arm patterns are patterns (usually @PLeftExpr@)
+  | ELeftExpr (LeftExpr) -- variables, literals, lists, tuples
   deriving (Eq, Show)
 
 -- | Build a list left-expression from elements ([a, b] desugaring).
-listLeftExpr :: [LeftExpr a] -> LeftExpr a
+listLeftExpr :: [LeftExpr] -> LeftExpr
 listLeftExpr = foldr PCons PNil
 
 -- | Build a list expression from elements ([a, b] desugaring).
-listExpr :: [LeftExpr Expr] -> Expr
+listExpr :: [LeftExpr] -> Expr
 listExpr = ELeftExpr . listLeftExpr
 
 -- | Build a tuple left-expression from elements ((a, b) desugaring).
-tupleLeftExpr :: [a] -> LeftExpr a
+tupleLeftExpr :: [LeftExpr] -> LeftExpr
 tupleLeftExpr = PTuple
 
 -- | Build a tuple expression from elements ((a, b) desugaring).
-tupleExpr :: [Expr] -> Expr
+tupleExpr :: [LeftExpr] -> Expr
 tupleExpr = ELeftExpr . tupleLeftExpr
 
 -- | Build a list pattern from elements ([x, y] desugaring).
-listPattern :: [LeftExpr Pattern] -> Pattern
+listPattern :: [LeftExpr] -> Pattern
 listPattern = PLeftExpr . listLeftExpr
 
 -- | Build a tuple pattern from elements ((x, y) desugaring).
-tuplePattern :: [Pattern] -> Pattern
+tuplePattern :: [LeftExpr] -> Pattern
 tuplePattern = PLeftExpr . tupleLeftExpr
 
 
