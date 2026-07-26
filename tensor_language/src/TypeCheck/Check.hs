@@ -1,11 +1,29 @@
 module TypeCheck.Check (
-  checkDecl,
+  checkDecl
 ) where
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..))
 import TypeCheck.Monad (TCState (..), TypeError (..), TC, throwTC)
 import qualified Data.Map as Map
 import Control.Monad.State
+
+-- Builtin signatures.
+builtins :: Map.Map Identifier FunctionTypeExpression
+builtins = Map.fromList
+  [ ("H", TReversibleFunction qubit qubit)
+  , ("I", TReversibleFunction qubit qubit)
+  , ("X", TReversibleFunction qubit qubit)
+  , ("Z", TReversibleFunction qubit qubit)
+  , ("CNOT", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
+  , ("meas", TNonReversibleFunction qubit (TPrim TBit))
+  , ("measure", TNonReversibleFunction (TPolymorphicVec qubit) (TPolymorphicVec (TPrim TBit)))
+  , ("qinit", TNonReversibleFunction (TPrim TNat) (TPolymorphicVec qubit))
+  ]
+  where
+    qubit = TPrim TQubit
+
+lookupBuiltin :: Identifier -> Maybe FunctionTypeExpression
+lookupBuiltin name = Map.lookup name builtins
 
 -- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
 checkDecl :: Decl -> TC Decl
