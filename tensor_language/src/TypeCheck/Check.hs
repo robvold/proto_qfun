@@ -97,15 +97,26 @@ bindLeftPattern (TTuple _) _ =
   throwTC (FunctionArgumentTypeError "expected a tuple pattern")
 bindLeftPattern _ (PTuple _) =
   throwTC (FunctionArgumentTypeError "tuple pattern used at non-tuple type")
--- Lists / sized vectors: leave for later.
-bindLeftPattern _ (PCons _ _) =
-  throwTC (FunctionArgumentTypeError "list patterns not supported yet")
-bindLeftPattern _ PNil =
-  throwTC (FunctionArgumentTypeError "list patterns not supported yet")
+-- Sized vectors: match list patterns against TVec length (n / n-1).
+bindLeftPattern (TVec _ 0) PNil =
+  pure ()
+bindLeftPattern (TVec _ _) PNil =
+  throwTC (FunctionArgumentTypeError "empty list pattern has wrong length for vector type")
+bindLeftPattern (TVec elemTy n) (PCons p ps)
+  | n > 0 = do
+      bindLeftPattern elemTy p
+      bindLeftPattern (TVec elemTy (n - 1)) ps
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "cons pattern has wrong length for vector type")
 bindLeftPattern (TVec _ _) _ =
-  throwTC (FunctionArgumentTypeError "vector types not supported yet")
+  throwTC (FunctionArgumentTypeError "expected a list pattern for vector type")
 bindLeftPattern (TPolymorphicVec _) _ =
   throwTC (FunctionArgumentTypeError "polymorphic vector types not supported yet")
+-- List patterns at non-vector types.
+bindLeftPattern _ (PCons _ _) =
+  throwTC (FunctionArgumentTypeError "list pattern used at non-vector type")
+bindLeftPattern _ PNil =
+  throwTC (FunctionArgumentTypeError "list pattern used at non-vector type")
 bindLeftPattern (TPrim TNat) (PLitUnresolved _) =
   pure ()   -- no live binding
 bindLeftPattern (TPrim TBit) (PLitUnresolved n)
