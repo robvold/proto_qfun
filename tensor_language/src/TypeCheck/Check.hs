@@ -110,8 +110,14 @@ bindLeftPattern (TVec elemTy n) (PCons p ps)
       throwTC (FunctionArgumentTypeError "cons pattern has wrong length for vector type")
 bindLeftPattern (TVec _ _) _ =
   throwTC (FunctionArgumentTypeError "expected a list pattern for vector type")
+-- Polymorphic vectors: open length (Qubit[]); tail stays polymorphic.
+bindLeftPattern (TPolymorphicVec _) PNil =
+  pure ()
+bindLeftPattern (TPolymorphicVec elemTy) (PCons p ps) = 
+  bindLeftPattern elemTy p >>
+  bindLeftPattern (TPolymorphicVec elemTy) ps
 bindLeftPattern (TPolymorphicVec _) _ =
-  throwTC (FunctionArgumentTypeError "polymorphic vector types not supported yet")
+  throwTC (FunctionArgumentTypeError "expected a list pattern for polymorphic vector type")
 -- List patterns at non-vector types.
 bindLeftPattern _ (PCons _ _) =
   throwTC (FunctionArgumentTypeError "list pattern used at non-vector type")
