@@ -84,6 +84,9 @@ bindTypePattern _ PNoArg =
 
 -- Match a LeftExpr pattern against a concrete type.
 bindLeftPattern :: TypeExpr -> LeftExpr -> TC ()
+-- Peano zero at Nat (surface constructor; not a live binding).
+bindLeftPattern (TPrim TNat) (PName "Z") =
+  pure ()
 -- Any type can be bound to a single variable (Qubit, Bit, Nat, tuple, ...).
 bindLeftPattern expectedType (PName name) =
   addLiveVar name expectedType
@@ -123,8 +126,11 @@ bindLeftPattern _ (PCons _ _) =
   throwTC (FunctionArgumentTypeError "list pattern used at non-vector type")
 bindLeftPattern _ PNil =
   throwTC (FunctionArgumentTypeError "list pattern used at non-vector type")
-bindLeftPattern (TPrim TNat) (PLitUnresolved _) =
-  pure ()   -- no live binding
+bindLeftPattern (TPrim TNat) (PLitUnresolved n)
+  | n >= 0 =
+      pure ()   -- no live binding
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
 bindLeftPattern (TPrim TBit) (PLitUnresolved n)
   | n == 0 || n == 1 =
       pure ()
@@ -132,9 +138,12 @@ bindLeftPattern (TPrim TBit) (PLitUnresolved n)
       throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
 bindLeftPattern _ (PLitUnresolved _) =
   throwTC (FunctionArgumentTypeError "literal pattern at incompatible type")
--- Function/constructor application in patterns: leave for later.
+-- Peano successor at Nat (surface shape only; LitNat fold is Phase 2).
+bindLeftPattern (TPrim TNat) (PApply "S" arg) =
+  bindLeftPattern (TPrim TNat) arg
+-- Function application is not allowed in patterns.
 bindLeftPattern _ (PApply _ _) =
-  throwTC (FunctionArgumentTypeError "application patterns not supported yet")
+  throwTC (FunctionArgumentTypeError "function application not allowed in patterns")
 -----------------
 -- Old code:
 -----------------
