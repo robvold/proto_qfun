@@ -22,9 +22,6 @@ builtins = Map.fromList
   where
     qubit = TPrim TQubit
 
-lookupBuiltin :: Identifier -> Maybe FunctionTypeExpression
-lookupBuiltin name = Map.lookup name builtins
-
 -- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
 checkDecl :: Decl -> TC Decl
 checkDecl decl = do
@@ -53,10 +50,11 @@ addLiveVar :: Identifier -> TypeExpr -> TC ()
 addLiveVar name ty = do
   lives <- gets liveVar
   decls <- gets declerations
-  case (Map.lookup name lives, Map.lookup name decls) of
-    (Just _, _) -> throwTC (DuplicateIdentifierError ("variable already live: " ++ name))
-    (_, Just _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
-    (Nothing, Nothing) -> modify (\s -> s { liveVar = Map.insert name ty (liveVar s) })
+  case (Map.lookup name lives, Map.lookup name decls, Map.lookup name builtins) of
+    (Just _, _, _) -> throwTC (DuplicateIdentifierError ("variable already live: " ++ name))
+    (_, Just _, _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
+    (_, _, Just _) -> throwTC (DuplicateIdentifierError ("variable name same as builtin function name: " ++ name))
+    (Nothing, Nothing, Nothing) -> modify (\s -> s { liveVar = Map.insert name ty (liveVar s) })
 
 -- Resets state. Used after each function clause is checked.
 resetLiveState :: TC ()

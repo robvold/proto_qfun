@@ -49,7 +49,7 @@ data PrimType = TProgram | TNat | TBit | TQubit
   deriving (Eq, Show)
 
 data TypeExpr
-  = TConstructor PrimType  
+  = TPrim PrimType  
   | TVec TypeExpr Integer
   | TPolymorphicVec TypeExpr
   | TTuple [TypeExpr] -- Tuple type constructor, e.g. (Int, Int)
