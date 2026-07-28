@@ -1,4 +1,4 @@
-module Types(Qubit, Bit, Nat(..)) where
+module Types(Qubit, Bit(..), Nat(..)) where
 
 import Data.Complex (Complex)
 
