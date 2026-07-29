@@ -7,6 +7,9 @@ module TypeCheck.Elaborate (
   elabLeftPattern,
   elabExpr,
   elabLeftExprAsExpr,
+  elabProgram,
+  elabDecl,
+  elabClause,
 ) where
 
 import qualified AST as AST
@@ -39,6 +42,38 @@ elabFunType (AST.TNonReversibleFunction i o) =
   TypedAST.TNonReversibleFunction (elabType i) (elabType o)
 elabFunType (AST.TReversibleFunction i o) =
   TypedAST.TReversibleFunction (elabType i) (elabType o)
+
+-- Elaborate a full program.
+elabProgram :: AST.Program -> TC TypedAST.Program
+elabProgram (AST.Program decls) =
+  TypedAST.Program <$> mapM elabDecl decls
+
+-- Elaborate one declaration (type + clauses).
+elabDecl :: AST.Decl -> TC TypedAST.Decl
+elabDecl decl = do
+  clauses <- mapM (elabClause (declInputType (AST.declType decl))) (AST.declClauses decl)
+  pure
+    TypedAST.Decl
+      { TypedAST.declIdentifier = AST.declIdentifier decl
+      , TypedAST.declType = elabFunType (AST.declType decl)
+      , TypedAST.declClauses = clauses
+      }
+
+-- Elaborate one clause: params against input type, then RHS.
+elabClause :: Maybe AST.TypeExpr -> AST.FunClause -> TC TypedAST.FunClause
+elabClause inputType clause = do
+  params <- elabPattern inputType (AST.clauseParams clause)
+  rhs <- elabExpr (AST.clauseRhs clause)
+  pure
+    TypedAST.FunClause
+      { TypedAST.clauseParams = params
+      , TypedAST.clauseRhs = rhs
+      }
+
+declInputType :: AST.FunctionTypeExpression -> Maybe AST.TypeExpr
+declInputType (AST.TNonReversibleFunctionNoArg _) = Nothing
+declInputType (AST.TNonReversibleFunction input _) = Just input
+declInputType (AST.TReversibleFunction input _) = Just input
 
 -- Elaborate a clause/case pattern against an expected input type (Nothing = nullary).
 elabPattern :: Maybe AST.TypeExpr -> AST.Pattern -> TC TypedAST.Pattern

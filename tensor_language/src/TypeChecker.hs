@@ -1,7 +1,9 @@
 module TypeChecker (typeCheck) where
 
 import AST (Decl (..), Identifier, Program (..), FunctionTypeExpression)
+import qualified TypedAST as TypedAST
 import TypeCheck.Check (checkDecl)
+import TypeCheck.Elaborate (elabProgram)
 import TypeCheck.Monad (TCState (..), TypeError (..), runTC)
 import qualified Data.Map as Map
 import Control.Monad.State
@@ -59,14 +61,15 @@ import Control.Monad.State
 -- 2. Sjekk at funksjonene er lineære, og at qinit kun brukes i non-reversible funksjoner.
 -- For å sjekke linear bruk av variabler, brukes samme live, killed strategi som i RFuns typechecker.
 
-typeCheck :: Program -> Either TypeError Program
+typeCheck :: Program -> Either TypeError TypedAST.Program
 typeCheck program = runTC $ do
     -- Adds all declerations to the state
     let declarations = addDeclerations program
     modify (\s -> s { declerations = Map.fromList declarations })
-    -- Checks all declarations
-    checkedDecls <- mapM checkDecl (programDecls program)
-    pure (Program checkedDecls)
+    -- Phase 1: check clause patterns against signatures
+    _ <- mapM checkDecl (programDecls program)
+    -- Phase 2: elaborate surface AST → TypedAST
+    elabProgram program
 
 addDeclerations :: Program -> [(Identifier, FunctionTypeExpression)]
 addDeclerations program =
