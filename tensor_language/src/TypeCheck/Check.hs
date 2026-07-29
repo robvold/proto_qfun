@@ -1,5 +1,6 @@
 module TypeCheck.Check (
-  checkDecl
+  checkDecl,
+  builtins,
 ) where
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..))

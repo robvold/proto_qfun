@@ -66,7 +66,7 @@ data Pattern
   deriving (Eq, Show)
 
 data LeftExpr
-  = PName Identifier -- Variable name (x), or nullary function or constructor application.
+  = PName Identifier -- Variable name (x), or nullary function or constructor (Z) application.
   | PCons LeftExpr LeftExpr -- list cons (x:xs)
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
