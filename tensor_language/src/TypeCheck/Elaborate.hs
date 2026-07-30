@@ -7,6 +7,7 @@ module TypeCheck.Elaborate (
   elabLeftPattern,
   elabExpr,
   elabLeftExprAsExpr,
+  elabLeftExpr,
   elabProgram,
   elabDecl,
   elabClause,
@@ -168,7 +169,7 @@ elabLeftPattern _ (AST.PApply _ _) =
 -- Elaborate a surface expression.
 elabExpr :: AST.Expr -> TC TypedAST.Expr
 elabExpr (AST.ELeftExpr le) =
-  elabLeftExprAsExpr le
+  TypedAST.ELeftExpr <$> elabLeftExpr le
 -- Structural let: convert bindings and body (binding/typing is Check's job).
 elabExpr (AST.ELet bindings body) = do
   bindings' <- mapM elabLetBinding bindings
@@ -183,77 +184,62 @@ elabExpr (AST.ECase scrut arms) = do
 elabLetBinding :: (AST.LeftExpr, AST.Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
 elabLetBinding (pat, rhs) = do
   rhs' <- elabExpr rhs
-  pat' <- elabLeftExprNested pat
+  pat' <- elabLeftExpr pat
   pure (TypedAST.PLeftExpr pat', rhs')
 
 -- One case arm: elab pattern and body (no liveVar updates).
 elabCaseArm :: (AST.LeftExpr, AST.Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
 elabCaseArm (pat, body) = do
-  pat' <- elabLeftExprNested pat
+  pat' <- elabLeftExpr pat
   body' <- elabExpr body
   pure (TypedAST.PLeftExpr pat', body')
 
--- Elaborate a LeftExpr in expression position (may become an app).
+-- Elaborate a LeftExpr in expression position (apps stay on LeftExpr).
 elabLeftExprAsExpr :: AST.LeftExpr -> TC TypedAST.Expr
--- Name: live var | Peano Z | nullary function | otherwise PVar (Check binds lets/cases later).
-elabLeftExprAsExpr (AST.PName name) = do -- TODO: Check if this runs after checker.
+elabLeftExprAsExpr le =
+  TypedAST.ELeftExpr <$> elabLeftExpr le
+
+-- Elaborate a surface LeftExpr to TypedAST LeftExpr (including apps in lists/tuples).
+elabLeftExpr :: AST.LeftExpr -> TC TypedAST.LeftExpr
+elabLeftExpr (AST.PName name) = do -- TODO: Check if this runs after checker.
   lives <- gets liveVar
   decls <- gets declerations
   case Map.lookup name lives of
     Just _ ->
-      pure (TypedAST.ELeftExpr (TypedAST.PVar name))
+      pure (TypedAST.PVar name)
     Nothing
       -- Bare Z is Peano zero; the Pauli-Z gate is always applied (PApply).
       | name == "Z" ->
-          pure (TypedAST.ELeftExpr (TypedAST.PDataType (TypedAST.LitNat Z)))
+          pure (TypedAST.PDataType (TypedAST.LitNat Z))
       | Map.member name decls || Map.member name builtins ->
-          pure (TypedAST.EAppFunctionNoArg name)
+          pure (TypedAST.PAppFunctionNoArg name)
       | otherwise ->
-          pure (TypedAST.ELeftExpr (TypedAST.PVar name))
+          pure (TypedAST.PVar name) -- TODO: Find out if this should be a error? Or possibly new binding before this is run?
 -- Peano successor: fold closed S … Z into LitNat.
-elabLeftExprAsExpr (AST.PApply "S" arg) = do
-  arg' <- elabLeftExprNested arg
-  case arg' of
-    TypedAST.PDataType (TypedAST.LitNat nat) ->
-      pure (TypedAST.ELeftExpr (TypedAST.PDataType (TypedAST.LitNat (S nat))))
-    _ ->
-      throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
--- Function application.
-elabLeftExprAsExpr (AST.PApply f arg) =
-  TypedAST.EAppFunction f <$> elabLeftExprAsExpr arg
--- Lists, tuples, literals, nil: stay as ELeftExpr.
-elabLeftExprAsExpr le =
-  TypedAST.ELeftExpr <$> elabLeftExprNested le
-
--- Elaborate a LeftExpr that must remain a TypedAST LeftExpr (list/tuple elements, Peano args).
-elabLeftExprNested :: AST.LeftExpr -> TC TypedAST.LeftExpr
-elabLeftExprNested (AST.PName "Z") =
-  pure (TypedAST.PDataType (TypedAST.LitNat Z))
-elabLeftExprNested (AST.PName name) =
-  pure (TypedAST.PVar name)
-elabLeftExprNested AST.PNil =
-  pure TypedAST.PNil
-elabLeftExprNested (AST.PCons p ps) = do
-  p' <- elabLeftExprNested p
-  ps' <- elabLeftExprNested ps
-  pure (TypedAST.PCons p' ps')
-elabLeftExprNested (AST.PTuple es) =
-  TypedAST.PTuple <$> mapM elabLeftExprNested es
--- Lit heuristic without expected type: always LitNat.
-elabLeftExprNested (AST.PLitUnresolved n)
-  | n >= 0 =
-      pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
-  | otherwise =
-      throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
-elabLeftExprNested (AST.PApply "S" arg) = do
-  arg' <- elabLeftExprNested arg
+elabLeftExpr (AST.PApply "S" arg) = do
+  arg' <- elabLeftExpr arg
   case arg' of
     TypedAST.PDataType (TypedAST.LitNat nat) ->
       pure (TypedAST.PDataType (TypedAST.LitNat (S nat)))
     _ ->
       throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
-elabLeftExprNested (AST.PApply _ _) =
-  throwTC (FunctionArgumentTypeError "function application not allowed inside list/tuple left-expr")
+-- Function application.
+elabLeftExpr (AST.PApply f arg) =
+  TypedAST.PAppFunction f <$> elabLeftExpr arg
+elabLeftExpr AST.PNil =
+  pure TypedAST.PNil
+elabLeftExpr (AST.PCons p ps) = do
+  p' <- elabLeftExpr p
+  ps' <- elabLeftExpr ps
+  pure (TypedAST.PCons p' ps')
+elabLeftExpr (AST.PTuple es) =
+  TypedAST.PTuple <$> mapM elabLeftExpr es
+-- Lit heuristic without expected type: always LitNat.
+elabLeftExpr (AST.PLitUnresolved n)
+  | n >= 0 =
+      pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
 
 -- Convert a non-negative Integer to Peano Nat.
 intToNat :: Integer -> Nat

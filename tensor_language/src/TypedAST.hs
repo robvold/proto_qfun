@@ -67,6 +67,8 @@ data LeftExpr
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
   | PDataType DataType -- constructor application, e.g. @Z@ or @S Z@
+  | PAppFunction Identifier LeftExpr -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
+  | PAppFunctionNoArg Identifier -- quantumTeleport
   deriving (Eq, Show)
 
 data DataType
@@ -77,9 +79,7 @@ data DataType
 
 -- | Surface expressions
 data Expr
-  = EAppFunction Identifier Expr -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
-  | EAppFunctionNoArg Identifier -- quantumTeleport
-  | ELetExpr [(Pattern, Expr)] Expr
+  = ELetExpr [(Pattern, Expr)] Expr
   | ECase Expr [(Pattern, Expr)] -- case arm patterns are patterns (usually @PLeftExpr@)
   | ELeftExpr (LeftExpr) -- variables, literals, lists, tuples
   deriving (Eq, Show)
