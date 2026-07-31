@@ -1,6 +1,9 @@
 module TypeCheck.Check (
   checkDecl,
   builtins,
+  declOutputType,
+  isReversible,
+  lookupFunction,
 ) where
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..))
@@ -42,10 +45,23 @@ declInputType (TNonReversibleFunctionNoArg _) = Nothing
 declInputType (TNonReversibleFunction input _) = Just input
 declInputType (TReversibleFunction input _) = Just input
 
--- declOutputType :: FunctionTypeExpression -> TypeExpr
--- declOutputType (TNonReversibleFunctionNoArg output) = output
--- declOutputType (TNonReversibleFunction _ output) = output
--- declOutputType (TReversibleFunction _ output) = output
+declOutputType :: FunctionTypeExpression -> TypeExpr
+declOutputType (TNonReversibleFunctionNoArg output) = output
+declOutputType (TNonReversibleFunction _ output) = output
+declOutputType (TReversibleFunction _ output) = output
+
+-- True for <-> functions; false for -> / nullary non-reversible.
+isReversible :: FunctionTypeExpression -> Bool
+isReversible (TReversibleFunction _ _) = True
+isReversible _ = False
+
+-- Look up a user decl or builtin function signature.
+lookupFunction :: Identifier -> TC (Maybe FunctionTypeExpression)
+lookupFunction name = do
+  decls <- gets declerations
+  case Map.lookup name decls of
+    Just ty -> pure (Just ty)
+    Nothing -> pure (Map.lookup name builtins)
 
 addLiveVar :: Identifier -> TypeExpr -> TC ()
 addLiveVar name ty = do
