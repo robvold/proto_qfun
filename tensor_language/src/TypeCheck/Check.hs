@@ -172,28 +172,39 @@ checkExpr _ (ELet _ _) =
 checkExpr _ (ECase _ _) =
   pure ()
 
--- Check a left-expression against an expected type (no apps yet — Step 3).
+-- Check a left-expression against an expected type.
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC ()
--- Applications: deferred to Step 3 (must come before vector catch-alls).
-checkLeftExpr _ (PApply _ _) =
+-- Entry point @Program@: only require the expression is well-typed at its own type.
+checkLeftExpr (TPrim TProgram) (PApply name arg) =
+  checkCallResult name (Just arg) >> pure ()
+checkLeftExpr (TPrim TProgram) (PName name) = do
+  lives <- gets liveVar
+  case Map.lookup name lives of
+    Just _ -> pure ()
+    Nothing
+      | name == "Z" -> pure ()
+      | otherwise -> checkCallResult name Nothing >> pure ()
+checkLeftExpr (TPrim TProgram) _ =
   pure ()
+-- Peano successor at Nat.
+checkLeftExpr (TPrim TNat) (PApply "S" arg) =
+  checkLeftExpr (TPrim TNat) arg
+-- Function application.
+checkLeftExpr expected (PApply name arg) =
+  checkCall expected name (Just arg)
 -- Live variable must have the expected type.
 checkLeftExpr expected (PName name) = do
   lives <- gets liveVar
   case Map.lookup name lives of
     Just ty ->
-      requireType expected ty
+      requireCompatible expected ty
     Nothing
       -- Peano zero at Nat.
       | name == "Z" ->
-          requireType expected (TPrim TNat)
-      -- Nullary / applied functions: deferred to Step 3.
-      | otherwise -> do
-          mFun <- lookupFunction name
-          case mFun of
-            Just _ -> pure ()
-            Nothing ->
-              throwTC (FunctionArgumentTypeError ("unbound identifier: " ++ name))
+          requireCompatible expected (TPrim TNat)
+      -- Nullary function call.
+      | otherwise ->
+          checkCall expected name Nothing
 -- Numeric literals at Nat / Bit.
 checkLeftExpr (TPrim TNat) (PLitUnresolved n)
   | n >= 0 =
@@ -228,31 +239,73 @@ checkLeftExpr (TVec elemTy n) (PCons e es)
       checkLeftExpr (TVec elemTy (n - 1)) es
   | otherwise =
       throwTC (FunctionArgumentTypeError "cons expression has wrong length for vector type")
-checkLeftExpr (TVec _ _) _ =
-  throwTC (FunctionArgumentTypeError "expected a list expression for vector type")
 -- Polymorphic vectors.
 checkLeftExpr (TPolymorphicVec _) PNil =
   pure ()
 checkLeftExpr (TPolymorphicVec elemTy) (PCons e es) = do
   checkLeftExpr elemTy e
   checkLeftExpr (TPolymorphicVec elemTy) es
-checkLeftExpr (TPolymorphicVec _) _ =
-  throwTC (FunctionArgumentTypeError "expected a list expression for polymorphic vector type")
--- List at non-vector type.
-checkLeftExpr _ (PCons _ _) =
-  throwTC (FunctionArgumentTypeError "list expression used at non-vector type")
-checkLeftExpr _ PNil =
-  throwTC (FunctionArgumentTypeError "list expression used at non-vector type")
+-- List at non-vector type / wrong shape for vector expected type.
+checkLeftExpr expected (PCons _ _) =
+  throwTC (FunctionArgumentTypeError ("list expression used at non-vector type: " ++ show expected))
+checkLeftExpr expected PNil =
+  throwTC (FunctionArgumentTypeError ("list expression used at non-vector type: " ++ show expected))
 
-requireType :: TypeExpr -> TypeExpr -> TC ()
-requireType expected actual
-  | expected == actual =
+-- Check a function call against an expected result type.
+checkCall :: TypeExpr -> Identifier -> Maybe LeftExpr -> TC ()
+checkCall expected name mArg = do
+  out <- checkCallResult name mArg
+  requireCompatible expected out
+
+-- Type-check a call and return its result type (no expected-result check).
+checkCallResult :: Identifier -> Maybe LeftExpr -> TC TypeExpr
+checkCallResult name mArg = do
+  mFun <- lookupFunction name
+  case mFun of
+    Nothing ->
+      throwTC (FunctionArgumentTypeError ("unknown function: " ++ name))
+    Just funTy ->
+      case (funTy, mArg) of
+        (TNonReversibleFunctionNoArg out, Nothing) ->
+          pure out
+        (TNonReversibleFunctionNoArg _, Just _) ->
+          throwTC (FunctionArgumentTypeError ("nullary function applied to an argument: " ++ name))
+        (TNonReversibleFunction inp out, Just arg) -> do
+          checkLeftExpr inp arg
+          pure out
+        (TReversibleFunction inp out, Just arg) -> do
+          checkLeftExpr inp arg
+          pure out
+        (TNonReversibleFunction _ _, Nothing) ->
+          throwTC (FunctionArgumentTypeError ("function missing argument: " ++ name))
+        (TReversibleFunction _ _, Nothing) ->
+          throwTC (FunctionArgumentTypeError ("function missing argument: " ++ name))
+
+-- Exact match, or sized <-> polymorphic vector with the same element type.
+requireCompatible :: TypeExpr -> TypeExpr -> TC ()
+requireCompatible expected actual
+  | compatibleType expected actual =
       pure ()
   | otherwise =
       throwTC
         ( FunctionArgumentTypeError
             ("type mismatch: expected " ++ show expected ++ ", got " ++ show actual)
         )
+
+compatibleType :: TypeExpr -> TypeExpr -> Bool
+compatibleType expected actual
+  | expected == actual =
+      True
+  | TVec e _ <- expected
+  , TPolymorphicVec e' <- actual
+  , e == e' =
+      True
+  | TPolymorphicVec e <- expected
+  , TVec e' _ <- actual
+  , e == e' =
+      True
+  | otherwise =
+      False
 
 -----------------
 -- Old code:
