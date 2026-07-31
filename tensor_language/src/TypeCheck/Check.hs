@@ -166,11 +166,72 @@ bindLeftPattern _ (PApply _ _) =
 checkExpr :: TypeExpr -> Expr -> TC ()
 checkExpr expected (ELeftExpr le) =
   checkLeftExpr expected le
--- Let / case: deferred to later Phase 3 steps.
-checkExpr _ (ELet _ _) =
-  pure ()
+-- Let: synth each RHS, bind pattern at that type, then check body.
+checkExpr expected (ELet bindings body) = do
+  mapM_ checkLetBinding bindings
+  checkExpr expected body
+-- Case: deferred to a later Phase 3 step.
 checkExpr _ (ECase _ _) =
   pure ()
+
+-- Synth RHS type, then bind the let pattern into liveVar.
+checkLetBinding :: (LeftExpr, Expr) -> TC ()
+checkLetBinding (pat, rhs) = do
+  ty <- synthExpr rhs
+  bindLeftPattern ty pat
+
+-- Synthesize the type of an expression.
+synthExpr :: Expr -> TC TypeExpr
+synthExpr (ELeftExpr le) =
+  synthLeftExpr le
+synthExpr (ELet bindings body) = do
+  mapM_ checkLetBinding bindings
+  synthExpr body
+synthExpr (ECase _ _) =
+  throwTC (FunctionArgumentTypeError "cannot synthesize type of case expression yet")
+
+-- Synthesize the type of a left-expression.
+synthLeftExpr :: LeftExpr -> TC TypeExpr
+synthLeftExpr (PApply "S" arg) = do
+  checkLeftExpr (TPrim TNat) arg
+  pure (TPrim TNat)
+synthLeftExpr (PApply name arg) =
+  checkCallResult name (Just arg)
+synthLeftExpr (PName name) = do
+  lives <- gets liveVar
+  case Map.lookup name lives of
+    Just ty ->
+      pure ty
+    Nothing
+      | name == "Z" ->
+          pure (TPrim TNat)
+      | otherwise ->
+          checkCallResult name Nothing
+-- Lit heuristic without expected type: Nat.
+synthLeftExpr (PLitUnresolved n)
+  | n >= 0 =
+      pure (TPrim TNat)
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
+synthLeftExpr (PTuple es) =
+  TTuple <$> mapM synthLeftExpr es
+synthLeftExpr PNil =
+  throwTC (FunctionArgumentTypeError "cannot synthesize type of empty list without expected type")
+synthLeftExpr (PCons e es) = do
+  elemTy <- synthLeftExpr e
+  synthConsTail elemTy 1 es
+
+-- Finish synthesizing a cons list (proper → TVec; improper → TPolymorphicVec).
+synthConsTail :: TypeExpr -> Integer -> LeftExpr -> TC TypeExpr
+synthConsTail elemTy n PNil =
+  pure (TVec elemTy n)
+synthConsTail elemTy n (PCons e es) = do
+  checkLeftExpr elemTy e
+  synthConsTail elemTy (n + 1) es
+synthConsTail elemTy _ rest = do
+  restTy <- synthLeftExpr rest
+  requireCompatible (TPolymorphicVec elemTy) restTy
+  pure (TPolymorphicVec elemTy)
 
 -- Check a left-expression against an expected type.
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC ()
