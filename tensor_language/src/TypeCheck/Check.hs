@@ -6,7 +6,7 @@ module TypeCheck.Check (
   lookupFunction,
 ) where
 
-import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..))
+import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import TypeCheck.Monad (TCState (..), TypeError (..), TC, throwTC)
 import qualified Data.Map as Map
 import Control.Monad.State
@@ -29,15 +29,17 @@ builtins = Map.fromList
 -- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
 checkDecl :: Decl -> TC Decl
 checkDecl decl = do
-  _ <- mapM (checkFunClause (declInputType (declType decl))) (declClauses decl)
+  let funTy = declType decl
+  _ <- mapM (checkFunClause (declInputType funTy) (declOutputType funTy)) (declClauses decl)
   pure decl
 
 
-checkFunClause :: Maybe TypeExpr -> FunClause -> TC FunClause
-checkFunClause inputType clause = do
+checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC FunClause
+checkFunClause inputType outputType clause = do
   resetLiveState
   bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
   -- later: check clauseRhs for linearity / types using liveVar
+  checkExpr outputType (clauseRhs clause)
   pure clause
 
 declInputType :: FunctionTypeExpression -> Maybe TypeExpr
@@ -159,6 +161,99 @@ bindLeftPattern (TPrim TNat) (PApply "S" arg) =
 -- Function application is not allowed in patterns.
 bindLeftPattern _ (PApply _ _) =
   throwTC (FunctionArgumentTypeError "function application not allowed in patterns")
+
+-- Check an expression against an expected type (Phase 3).
+checkExpr :: TypeExpr -> Expr -> TC ()
+checkExpr expected (ELeftExpr le) =
+  checkLeftExpr expected le
+-- Let / case: deferred to later Phase 3 steps.
+checkExpr _ (ELet _ _) =
+  pure ()
+checkExpr _ (ECase _ _) =
+  pure ()
+
+-- Check a left-expression against an expected type (no apps yet — Step 3).
+checkLeftExpr :: TypeExpr -> LeftExpr -> TC ()
+-- Applications: deferred to Step 3 (must come before vector catch-alls).
+checkLeftExpr _ (PApply _ _) =
+  pure ()
+-- Live variable must have the expected type.
+checkLeftExpr expected (PName name) = do
+  lives <- gets liveVar
+  case Map.lookup name lives of
+    Just ty ->
+      requireType expected ty
+    Nothing
+      -- Peano zero at Nat.
+      | name == "Z" ->
+          requireType expected (TPrim TNat)
+      -- Nullary / applied functions: deferred to Step 3.
+      | otherwise -> do
+          mFun <- lookupFunction name
+          case mFun of
+            Just _ -> pure ()
+            Nothing ->
+              throwTC (FunctionArgumentTypeError ("unbound identifier: " ++ name))
+-- Numeric literals at Nat / Bit.
+checkLeftExpr (TPrim TNat) (PLitUnresolved n)
+  | n >= 0 =
+      pure ()
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
+checkLeftExpr (TPrim TBit) (PLitUnresolved n)
+  | n == 0 || n == 1 =
+      pure ()
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
+checkLeftExpr _ (PLitUnresolved _) =
+  throwTC (FunctionArgumentTypeError "literal at incompatible type")
+-- Tuples.
+checkLeftExpr (TTuple tys) (PTuple es)
+  | length tys == length es =
+      mapM_ (uncurry checkLeftExpr) (zip tys es)
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "tuple expression has wrong arity")
+checkLeftExpr (TTuple _) _ =
+  throwTC (FunctionArgumentTypeError "expected a tuple expression")
+checkLeftExpr _ (PTuple _) =
+  throwTC (FunctionArgumentTypeError "tuple expression used at non-tuple type")
+-- Sized vectors.
+checkLeftExpr (TVec _ 0) PNil =
+  pure ()
+checkLeftExpr (TVec _ _) PNil =
+  throwTC (FunctionArgumentTypeError "empty list has wrong length for vector type")
+checkLeftExpr (TVec elemTy n) (PCons e es)
+  | n > 0 = do
+      checkLeftExpr elemTy e
+      checkLeftExpr (TVec elemTy (n - 1)) es
+  | otherwise =
+      throwTC (FunctionArgumentTypeError "cons expression has wrong length for vector type")
+checkLeftExpr (TVec _ _) _ =
+  throwTC (FunctionArgumentTypeError "expected a list expression for vector type")
+-- Polymorphic vectors.
+checkLeftExpr (TPolymorphicVec _) PNil =
+  pure ()
+checkLeftExpr (TPolymorphicVec elemTy) (PCons e es) = do
+  checkLeftExpr elemTy e
+  checkLeftExpr (TPolymorphicVec elemTy) es
+checkLeftExpr (TPolymorphicVec _) _ =
+  throwTC (FunctionArgumentTypeError "expected a list expression for polymorphic vector type")
+-- List at non-vector type.
+checkLeftExpr _ (PCons _ _) =
+  throwTC (FunctionArgumentTypeError "list expression used at non-vector type")
+checkLeftExpr _ PNil =
+  throwTC (FunctionArgumentTypeError "list expression used at non-vector type")
+
+requireType :: TypeExpr -> TypeExpr -> TC ()
+requireType expected actual
+  | expected == actual =
+      pure ()
+  | otherwise =
+      throwTC
+        ( FunctionArgumentTypeError
+            ("type mismatch: expected " ++ show expected ++ ", got " ++ show actual)
+        )
+
 -----------------
 -- Old code:
 -----------------
