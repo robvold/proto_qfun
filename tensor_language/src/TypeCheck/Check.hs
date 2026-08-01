@@ -170,8 +170,29 @@ checkExpr expected (ELeftExpr le) =
 checkExpr expected (ELet bindings body) = do
   mapM_ checkLetBinding bindings
   checkExpr expected body
--- Case: deferred to a later Phase 3 step.
-checkExpr _ (ECase _ _) =
+-- Case: synth scrutinee, bind each arm pattern, check body at expected type.
+checkExpr expected (ECase scrut arms) = do
+  scrutTy <- synthExpr scrut
+  forbidQubitMatch scrutTy -- TODO: Vurder om jeg engentlig trenger å forbide matching på qubits da qubits er en opaque datatype
+  mapM_ (checkCaseArm scrutTy expected) arms
+
+-- One case arm: bind pattern vars for the body only, then restore liveVar.
+checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC ()
+checkCaseArm scrutTy expected (pat, body) = do
+  saved <- gets liveVar
+  bindLeftPattern scrutTy pat
+  checkExpr expected body
+  modify (\s -> s { liveVar = saved })
+
+-- Reject pattern matching on qubits / qubit vectors (coverage is Phase 5).
+forbidQubitMatch :: TypeExpr -> TC ()
+forbidQubitMatch (TPrim TQubit) =
+  throwTC (FunctionArgumentTypeError "cannot pattern match on Qubit")
+forbidQubitMatch (TVec (TPrim TQubit) _) =
+  throwTC (FunctionArgumentTypeError "cannot pattern match on Qubit vector")
+forbidQubitMatch (TPolymorphicVec (TPrim TQubit)) =
+  throwTC (FunctionArgumentTypeError "cannot pattern match on Qubit vector")
+forbidQubitMatch _ =
   pure ()
 
 -- Synth RHS type, then bind the let pattern into liveVar.
@@ -187,8 +208,25 @@ synthExpr (ELeftExpr le) =
 synthExpr (ELet bindings body) = do
   mapM_ checkLetBinding bindings
   synthExpr body
-synthExpr (ECase _ _) =
-  throwTC (FunctionArgumentTypeError "cannot synthesize type of case expression yet")
+-- Case: result type from the first arm; other arms must match it.
+synthExpr (ECase scrut arms) = do
+  scrutTy <- synthExpr scrut
+  forbidQubitMatch scrutTy
+  case arms of
+    [] ->
+      throwTC (FunctionArgumentTypeError "case expression has no arms") --TODO: Should be another error here
+    ((pat, body) : rest) -> do
+      resultTy <- synthCaseArm scrutTy pat body -- CHecks first arm
+      mapM_ (\(p, b) -> checkCaseArm scrutTy resultTy (p, b)) rest -- Checks arms agains type of first arm
+      pure resultTy
+
+synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC TypeExpr
+synthCaseArm scrutTy pat body = do
+  saved <- gets liveVar
+  bindLeftPattern scrutTy pat
+  ty <- synthExpr body
+  modify (\s -> s { liveVar = saved })
+  pure ty
 
 -- Synthesize the type of a left-expression.
 synthLeftExpr :: LeftExpr -> TC TypeExpr
