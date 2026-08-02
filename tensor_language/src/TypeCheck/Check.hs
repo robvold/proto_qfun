@@ -7,8 +7,10 @@ module TypeCheck.Check (
 ) where
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
-import TypeCheck.Helpers (builtins, requireCompatible)
+import qualified TypedAST as TypedAST
+import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, intToNat)
 import TypeCheck.Monad (TCState (..), TypeError (..), TC, throwTC)
+import Types (Bit (..), Nat (..))
 import qualified Data.Map as Map
 import Control.Monad.State
 
@@ -23,7 +25,7 @@ checkDecl decl = do
 checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC FunClause
 checkFunClause inputType outputType clause = do
   resetLiveState
-  bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
+  _ <- bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
   -- later: check clauseRhs for linearity / types using liveVar
   checkExpr outputType (clauseRhs clause)
   pure clause
@@ -68,9 +70,10 @@ resetLiveState =
 
 
 -- Match clause pattern against the function's input type (Nothing = nullary).
-bindPattern :: Maybe TypeExpr -> Pattern -> TC ()
+-- Binds liveVar and returns the elaborated TypedAST pattern.
+bindPattern :: Maybe TypeExpr -> Pattern -> TC TypedAST.Pattern
 bindPattern Nothing PNoArg =
-  pure ()
+  pure TypedAST.PNoArg
 bindPattern Nothing _ =
   throwTC (FunctionArgumentTypeError "nullary function must use a no-argument pattern")
 bindPattern (Just _) PNoArg =
@@ -79,24 +82,29 @@ bindPattern (Just expectedType) pat =
   bindTypePattern expectedType pat
 
 -- Strip outer Pattern and match against a concrete type.
-bindTypePattern :: TypeExpr -> Pattern -> TC ()
+bindTypePattern :: TypeExpr -> Pattern -> TC TypedAST.Pattern
 bindTypePattern expectedType (PLeftExpr le) =
-  bindLeftPattern expectedType le
+  TypedAST.PLeftExpr <$> bindLeftPattern expectedType le
 bindTypePattern _ PNoArg =
   throwTC (FunctionArgumentTypeError "unexpected no-argument pattern")
 
--- Match a LeftExpr pattern against a concrete type.
-bindLeftPattern :: TypeExpr -> LeftExpr -> TC ()
--- Peano zero at Nat (surface constructor; not a live binding).
-bindLeftPattern (TPrim TNat) (PName "Z") =
-  pure ()
--- Any type can be bound to a single variable (Qubit, Bit, Nat, tuple, ...).
+-- Match a LeftExpr pattern against a concrete type (bind + elab).
+bindLeftPattern :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
+-- Nullary data (e.g. Peano Z) or variable binding.
 bindLeftPattern expectedType (PName name) =
-  addLiveVar name expectedType
+  case Map.lookup name nullaryData of
+    Just (dt, ty) -> do
+      requireCompatible expectedType ty
+      pure (TypedAST.PDataType dt)
+    Nothing -> do
+      -- Any type can be bound to a single variable (Qubit, Bit, Nat, tuple, ...).
+      addLiveVar name expectedType
+      pure (TypedAST.PVar name)
 -- Tuple: one argument that is a tuple of sub-patterns.
 bindLeftPattern (TTuple tys) (PTuple pats)
   | length tys == length pats =
-      mapM_ (uncurry bindLeftPattern) (zip tys pats) -- uncurry lets bindLeftPattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
+      -- uncurry lets bindLeftPattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
+      TypedAST.PTuple <$> mapM (uncurry bindLeftPattern) (zip tys pats)
   | otherwise =
       throwTC (FunctionArgumentTypeError "tuple pattern has wrong arity")
 bindLeftPattern (TTuple _) _ =
@@ -105,23 +113,25 @@ bindLeftPattern _ (PTuple _) =
   throwTC (FunctionArgumentTypeError "tuple pattern used at non-tuple type")
 -- Sized vectors: match list patterns against TVec length (n / n-1).
 bindLeftPattern (TVec _ 0) PNil =
-  pure ()
+  pure TypedAST.PNil
 bindLeftPattern (TVec _ _) PNil =
   throwTC (FunctionArgumentTypeError "empty list pattern has wrong length for vector type")
 bindLeftPattern (TVec elemTy n) (PCons p ps)
   | n > 0 = do
-      bindLeftPattern elemTy p
-      bindLeftPattern (TVec elemTy (n - 1)) ps
+      p' <- bindLeftPattern elemTy p
+      ps' <- bindLeftPattern (TVec elemTy (n - 1)) ps
+      pure (TypedAST.PCons p' ps')
   | otherwise =
       throwTC (FunctionArgumentTypeError "cons pattern has wrong length for vector type")
 bindLeftPattern (TVec _ _) _ =
   throwTC (FunctionArgumentTypeError "expected a list pattern for vector type")
 -- Polymorphic vectors: open length (Qubit[]); tail stays polymorphic.
 bindLeftPattern (TPolymorphicVec _) PNil =
-  pure ()
-bindLeftPattern (TPolymorphicVec elemTy) (PCons p ps) = 
-  bindLeftPattern elemTy p >>
-  bindLeftPattern (TPolymorphicVec elemTy) ps
+  pure TypedAST.PNil
+bindLeftPattern (TPolymorphicVec elemTy) (PCons p ps) = do
+  p' <- bindLeftPattern elemTy p
+  ps' <- bindLeftPattern (TPolymorphicVec elemTy) ps
+  pure (TypedAST.PCons p' ps')
 bindLeftPattern (TPolymorphicVec _) _ =
   throwTC (FunctionArgumentTypeError "expected a list pattern for polymorphic vector type")
 -- List patterns at non-vector types.
@@ -131,19 +141,26 @@ bindLeftPattern _ PNil =
   throwTC (FunctionArgumentTypeError "list pattern used at non-vector type")
 bindLeftPattern (TPrim TNat) (PLitUnresolved n)
   | n >= 0 =
-      pure ()   -- no live binding
+      pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))   -- no live binding
   | otherwise =
       throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
 bindLeftPattern (TPrim TBit) (PLitUnresolved n)
-  | n == 0 || n == 1 =
-      pure ()
+  | n == 0 =
+      pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
+  | n == 1 =
+      pure (TypedAST.PDataType (TypedAST.LitBit (Bit True)))
   | otherwise =
       throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
 bindLeftPattern _ (PLitUnresolved _) =
   throwTC (FunctionArgumentTypeError "literal pattern at incompatible type")
--- Peano successor at Nat (surface shape only; LitNat fold is Phase 2).
-bindLeftPattern (TPrim TNat) (PApply "S" arg) =
-  bindLeftPattern (TPrim TNat) arg
+-- Peano successor at Nat: fold closed S … Z into LitNat.
+bindLeftPattern (TPrim TNat) (PApply "S" arg) = do -- TODO: Make this use a generic function for constructors. 
+  arg' <- bindLeftPattern (TPrim TNat) arg
+  case arg' of
+    TypedAST.PDataType (TypedAST.LitNat nat) ->
+      pure (TypedAST.PDataType (TypedAST.LitNat (S nat)))
+    _ ->
+      throwTC (FunctionArgumentTypeError "Peano successor in patterns must be a closed Nat (fold to LitNat)")
 -- Function application is not allowed in patterns.
 bindLeftPattern _ (PApply _ _) =
   throwTC (FunctionArgumentTypeError "function application not allowed in patterns")
@@ -166,7 +183,7 @@ checkExpr expected (ECase scrut arms) = do
 checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC ()
 checkCaseArm scrutTy expected (pat, body) = do
   saved <- gets liveVar
-  bindLeftPattern scrutTy pat
+  _ <- bindLeftPattern scrutTy pat
   checkExpr expected body
   modify (\s -> s { liveVar = saved })
 
@@ -185,7 +202,8 @@ forbidQubitMatch _ =
 checkLetBinding :: (LeftExpr, Expr) -> TC ()
 checkLetBinding (pat, rhs) = do
   ty <- synthExpr rhs
-  bindLeftPattern ty pat
+  _ <- bindLeftPattern ty pat
+  pure ()
 
 -- Synthesize the type of an expression.
 synthExpr :: Expr -> TC TypeExpr
@@ -209,7 +227,7 @@ synthExpr (ECase scrut arms) = do
 synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC TypeExpr
 synthCaseArm scrutTy pat body = do
   saved <- gets liveVar
-  bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
+  _ <- bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
   ty <- synthExpr body
   modify (\s -> s { liveVar = saved })
   pure ty -- Returns the type of the (right hand side) of the case arm
