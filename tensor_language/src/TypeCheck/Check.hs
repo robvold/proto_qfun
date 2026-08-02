@@ -7,24 +7,10 @@ module TypeCheck.Check (
 ) where
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
+import TypeCheck.Helpers (builtins, requireCompatible)
 import TypeCheck.Monad (TCState (..), TypeError (..), TC, throwTC)
 import qualified Data.Map as Map
 import Control.Monad.State
-
--- Builtin signatures.
-builtins :: Map.Map Identifier FunctionTypeExpression
-builtins = Map.fromList
-  [ ("H", TReversibleFunction qubit qubit)
-  , ("I", TReversibleFunction qubit qubit)
-  , ("X", TReversibleFunction qubit qubit)
-  , ("Z", TReversibleFunction qubit qubit)
-  , ("CNOT", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
-  , ("meas", TNonReversibleFunction qubit (TPrim TBit))
-  , ("measure", TNonReversibleFunction (TPolymorphicVec qubit) (TPolymorphicVec (TPrim TBit)))
-  , ("qinit", TNonReversibleFunction (TPrim TNat) (TPolymorphicVec qubit))
-  ]
-  where
-    qubit = TPrim TQubit
 
 -- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
 checkDecl :: Decl -> TC Decl
@@ -379,32 +365,6 @@ checkCallResult name mArg = do
           throwTC (FunctionArgumentTypeError ("function missing argument: " ++ name))
         (TReversibleFunction _ _, Nothing) ->
           throwTC (FunctionArgumentTypeError ("function missing argument: " ++ name))
-
--- Exact match, or sized <-> polymorphic vector with the same element type.
-requireCompatible :: TypeExpr -> TypeExpr -> TC ()
-requireCompatible expected actual
-  | compatibleType expected actual =
-      pure ()
-  | otherwise =
-      throwTC
-        ( FunctionArgumentTypeError
-            ("type mismatch: expected " ++ show expected ++ ", got " ++ show actual)
-        )
-
-compatibleType :: TypeExpr -> TypeExpr -> Bool
-compatibleType expected actual
-  | expected == actual =
-      True
-  | TVec e _ <- expected
-  , TPolymorphicVec e' <- actual
-  , e == e' =
-      True
-  | TPolymorphicVec e <- expected
-  , TVec e' _ <- actual
-  , e == e' =
-      True
-  | otherwise =
-      False
 
 -----------------
 -- Old code:

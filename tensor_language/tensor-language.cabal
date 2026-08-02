@@ -64,6 +64,7 @@ library
       TypedAST
       TypeChecker
       TypeCheck.Monad
+      TypeCheck.Helpers
       TypeCheck.Check
       TypeCheck.Elaborate
 

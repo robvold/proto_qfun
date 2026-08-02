@@ -15,7 +15,7 @@ module TypeCheck.Elaborate (
 
 import qualified AST as AST
 import qualified TypedAST as TypedAST
-import TypeCheck.Check (builtins)
+import TypeCheck.Helpers (builtins, intToNat)
 import TypeCheck.Monad (TCState (..), TC, TypeError (..), throwTC)
 import Types (Bit (..), Nat (..))
 import qualified Data.Map as Map
@@ -240,8 +240,3 @@ elabLeftExpr (AST.PLitUnresolved n)
       pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
   | otherwise =
       throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
-
--- Convert a non-negative Integer to Peano Nat.
-intToNat :: Integer -> Nat
-intToNat 0 = Z
-intToNat n = S (intToNat (n - 1))
