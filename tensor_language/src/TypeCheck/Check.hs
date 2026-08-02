@@ -167,8 +167,9 @@ bindLeftPattern _ (PApply _ _) =
 
 -- Check an expression against an expected type (Phase 3).
 checkExpr :: TypeExpr -> Expr -> TC ()
-checkExpr expected (ELeftExpr le) =
-  checkLeftExpr expected le
+checkExpr expected (ELeftExpr le) = do
+  _ <- checkLeftExpr expected le
+  pure ()
 -- Let: synth each RHS, bind pattern at that type, then check body.
 checkExpr expected (ELet bindings body) = do
   mapM_ checkLetBinding bindings
@@ -207,8 +208,9 @@ checkLetBinding (pat, rhs) = do
 
 -- Synthesize the type of an expression.
 synthExpr :: Expr -> TC TypeExpr
-synthExpr (ELeftExpr le) =
-  synthLeftExpr le
+synthExpr (ELeftExpr le) = do
+  (ty, _) <- synthLeftExpr le
+  pure ty
 synthExpr (ELet bindings body) = do
   mapM_ checkLetBinding bindings
   synthExpr body
@@ -232,91 +234,103 @@ synthCaseArm scrutTy pat body = do
   modify (\s -> s { liveVar = saved })
   pure ty -- Returns the type of the (right hand side) of the case arm
 
--- Synthesize the type of a left-expression.
-synthLeftExpr :: LeftExpr -> TC TypeExpr
+-- Synthesize the type of a left-expression (also build TypedAST).
+synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 synthLeftExpr (PApply "S" arg) = do
-  checkLeftExpr (TPrim TNat) arg
-  pure (TPrim TNat)
+  arg' <- checkLeftExpr (TPrim TNat) arg
+  case arg' of
+    TypedAST.PDataType (TypedAST.LitNat nat) ->
+      pure (TPrim TNat, TypedAST.PDataType (TypedAST.LitNat (S nat)))
+    _ ->
+      throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 synthLeftExpr (PApply name arg) =
   checkCallResult name (Just arg)
 synthLeftExpr (PName name) = do
   lives <- gets liveVar
-  case Map.lookup name lives of
+  case Map.lookup name lives of -- TODO: Clean this up to a single case on a tupple
     Just ty ->
-      pure ty
-    Nothing
-      | name == "Z" ->
-          pure (TPrim TNat)
-      | otherwise ->
+      pure (ty, TypedAST.PVar name)
+    Nothing ->
+      case Map.lookup name nullaryData of
+        Just (dt, ty) ->
+          pure (ty, TypedAST.PDataType dt)
+        Nothing ->
           checkCallResult name Nothing
 -- Lit heuristic without expected type: Nat.
 synthLeftExpr (PLitUnresolved n)
   | n >= 0 =
-      pure (TPrim TNat)
+      pure (TPrim TNat, TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
   | otherwise =
       throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
-synthLeftExpr (PTuple es) =
-  TTuple <$> mapM synthLeftExpr es
+synthLeftExpr (PTuple es) = do
+  pairs <- mapM synthLeftExpr es
+  pure (TTuple (map fst pairs), TypedAST.PTuple (map snd pairs))
 synthLeftExpr PNil =
   throwTC (FunctionArgumentTypeError "cannot synthesize type of empty list without expected type")
 synthLeftExpr (PCons e es) = do
-  elemTy <- synthLeftExpr e
-  synthConsTail elemTy 1 es
+  (elemTy, e') <- synthLeftExpr e
+  (ty, es') <- synthConsTail elemTy 1 es
+  pure (ty, TypedAST.PCons e' es')
 
+-- TODO: Potentially move the integer into a reader(or state)-monad to avoid passing it around
 -- Finish synthesizing a cons list (proper → TVec; improper → TPolymorphicVec).
-synthConsTail :: TypeExpr -> Integer -> LeftExpr -> TC TypeExpr
+synthConsTail :: TypeExpr -> Integer -> LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr) 
 synthConsTail elemTy n PNil =
-  pure (TVec elemTy n)
+  pure (TVec elemTy n, TypedAST.PNil)
 synthConsTail elemTy n (PCons e es) = do
-  checkLeftExpr elemTy e
-  synthConsTail elemTy (n + 1) es
+  e' <- checkLeftExpr elemTy e
+  (ty, es') <- synthConsTail elemTy (n + 1) es
+  pure (ty, TypedAST.PCons e' es')
 synthConsTail elemTy _ rest = do
-  restTy <- synthLeftExpr rest
+  (restTy, rest') <- synthLeftExpr rest
   requireCompatible (TPolymorphicVec elemTy) restTy
-  pure (TPolymorphicVec elemTy)
+  pure (TPolymorphicVec elemTy, rest')
 
--- Check a left-expression against an expected type.
-checkLeftExpr :: TypeExpr -> LeftExpr -> TC ()
+
+-- TODO: See if this can be merged with the bindLeftPattern function
+-- Check a left-expression against an expected type (also build TypedAST).
+checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
 -- Entry point @Program@: only require the expression is well-typed at its own type.
-checkLeftExpr (TPrim TProgram) (PApply name arg) =
-  checkCallResult name (Just arg) >> pure ()
-checkLeftExpr (TPrim TProgram) (PName name) = do
-  lives <- gets liveVar
-  case Map.lookup name lives of
-    Just _ -> pure ()
-    Nothing
-      | name == "Z" -> pure ()
-      | otherwise -> checkCallResult name Nothing >> pure ()
-checkLeftExpr (TPrim TProgram) _ =
-  pure ()
--- Peano successor at Nat.
-checkLeftExpr (TPrim TNat) (PApply "S" arg) =
-  checkLeftExpr (TPrim TNat) arg
+checkLeftExpr (TPrim TProgram) le = do
+  (_, le') <- synthLeftExpr le
+  pure le'
+-- Peano successor at Nat: fold closed S … Z into LitNat.
+checkLeftExpr (TPrim TNat) (PApply "S" arg) = do
+  arg' <- checkLeftExpr (TPrim TNat) arg
+  case arg' of
+    TypedAST.PDataType (TypedAST.LitNat nat) ->
+      pure (TypedAST.PDataType (TypedAST.LitNat (S nat)))
+    _ ->
+      throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 -- Function application.
 checkLeftExpr expected (PApply name arg) =
   checkCall expected name (Just arg)
--- Live variable must have the expected type.
-checkLeftExpr expected (PName name) = do
+-- Live variable, nullary data, or nullary function.
+checkLeftExpr expected (PName name) = do -- TODO: Clean this up to a single case on a tupple
   lives <- gets liveVar
   case Map.lookup name lives of
-    Just ty ->
+    Just ty -> do
       requireCompatible expected ty
-    Nothing
-      -- Peano zero at Nat.
-      | name == "Z" ->
-          requireCompatible expected (TPrim TNat)
-      -- Nullary function call.
-      | otherwise ->
+      pure (TypedAST.PVar name)
+    Nothing ->
+      case Map.lookup name nullaryData of
+        Just (dt, ty) -> do
+          requireCompatible expected ty
+          pure (TypedAST.PDataType dt)
+        -- Nullary function call.
+        Nothing ->
           checkCall expected name Nothing
 -- Numeric literals at Nat / Bit.
 checkLeftExpr (TPrim TNat) (PLitUnresolved n)
   | n >= 0 =
-      pure ()
+      pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
   | otherwise =
       throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
 checkLeftExpr (TPrim TBit) (PLitUnresolved n)
-  | n == 0 || n == 1 =
-      pure ()
+  | n == 0 =
+      pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
+  | n == 1 =
+      pure (TypedAST.PDataType (TypedAST.LitBit (Bit True)))
   | otherwise =
       throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
 checkLeftExpr _ (PLitUnresolved _) =
@@ -324,7 +338,7 @@ checkLeftExpr _ (PLitUnresolved _) =
 -- Tuples.
 checkLeftExpr (TTuple tys) (PTuple es)
   | length tys == length es =
-      mapM_ (uncurry checkLeftExpr) (zip tys es)
+      TypedAST.PTuple <$> mapM (uncurry checkLeftExpr) (zip tys es)
   | otherwise =
       throwTC (FunctionArgumentTypeError "tuple expression has wrong arity")
 checkLeftExpr (TTuple _) _ =
@@ -333,35 +347,38 @@ checkLeftExpr _ (PTuple _) =
   throwTC (FunctionArgumentTypeError "tuple expression used at non-tuple type")
 -- Sized vectors.
 checkLeftExpr (TVec _ 0) PNil =
-  pure ()
+  pure TypedAST.PNil
 checkLeftExpr (TVec _ _) PNil =
   throwTC (FunctionArgumentTypeError "empty list has wrong length for vector type")
 checkLeftExpr (TVec elemTy n) (PCons e es)
   | n > 0 = do
-      checkLeftExpr elemTy e
-      checkLeftExpr (TVec elemTy (n - 1)) es
+      e' <- checkLeftExpr elemTy e
+      es' <- checkLeftExpr (TVec elemTy (n - 1)) es
+      pure (TypedAST.PCons e' es')
   | otherwise =
       throwTC (FunctionArgumentTypeError "cons expression has wrong length for vector type")
 -- Polymorphic vectors.
 checkLeftExpr (TPolymorphicVec _) PNil =
-  pure ()
+  pure TypedAST.PNil
 checkLeftExpr (TPolymorphicVec elemTy) (PCons e es) = do
-  checkLeftExpr elemTy e
-  checkLeftExpr (TPolymorphicVec elemTy) es
+  e' <- checkLeftExpr elemTy e
+  es' <- checkLeftExpr (TPolymorphicVec elemTy) es
+  pure (TypedAST.PCons e' es')
 -- List at non-vector type / wrong shape for vector expected type.
 checkLeftExpr expected (PCons _ _) =
   throwTC (FunctionArgumentTypeError ("list expression used at non-vector type: " ++ show expected))
 checkLeftExpr expected PNil =
   throwTC (FunctionArgumentTypeError ("list expression used at non-vector type: " ++ show expected))
 
--- Check a function call against an expected result type.
-checkCall :: TypeExpr -> Identifier -> Maybe LeftExpr -> TC ()
+-- Check a function call against an expected result type; return TypedAST app node.
+checkCall :: TypeExpr -> Identifier -> Maybe LeftExpr -> TC TypedAST.LeftExpr
 checkCall expected name mArg = do
-  out <- checkCallResult name mArg
+  (out, le') <- checkCallResult name mArg
   requireCompatible expected out
+  pure le'
 
--- Type-check a call and return its result type (no expected-result check).
-checkCallResult :: Identifier -> Maybe LeftExpr -> TC TypeExpr
+-- Type-check a call; return result type and TypedAST app node.
+checkCallResult :: Identifier -> Maybe LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 checkCallResult name mArg = do
   mFun <- lookupFunction name
   case mFun of
@@ -370,15 +387,15 @@ checkCallResult name mArg = do
     Just funTy ->
       case (funTy, mArg) of
         (TNonReversibleFunctionNoArg out, Nothing) ->
-          pure out
+          pure (out, TypedAST.PAppFunctionNoArg name)
         (TNonReversibleFunctionNoArg _, Just _) ->
           throwTC (FunctionArgumentTypeError ("nullary function applied to an argument: " ++ name))
         (TNonReversibleFunction inp out, Just arg) -> do
-          checkLeftExpr inp arg
-          pure out
+          arg' <- checkLeftExpr inp arg
+          pure (out, TypedAST.PAppFunction name arg')
         (TReversibleFunction inp out, Just arg) -> do
-          checkLeftExpr inp arg
-          pure out
+          arg' <- checkLeftExpr inp arg
+          pure (out, TypedAST.PAppFunction name arg')
         (TNonReversibleFunction _ _, Nothing) ->
           throwTC (FunctionArgumentTypeError ("function missing argument: " ++ name))
         (TReversibleFunction _ _, Nothing) ->
