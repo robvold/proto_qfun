@@ -223,10 +223,10 @@ synthExpr (ECase scrut arms) = do
 synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC TypeExpr
 synthCaseArm scrutTy pat body = do
   saved <- gets liveVar
-  bindLeftPattern scrutTy pat
+  bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
   ty <- synthExpr body
   modify (\s -> s { liveVar = saved })
-  pure ty
+  pure ty -- Returns the type of the (right hand side) of the case arm
 
 -- Synthesize the type of a left-expression.
 synthLeftExpr :: LeftExpr -> TC TypeExpr

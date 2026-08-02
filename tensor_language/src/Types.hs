@@ -2,13 +2,14 @@ module Types(Qubit, Bit(..), Nat(..)) where
 
 import Data.Complex (Complex)
 
+-- | Qubit is a opaque type that represents a qubit.
 data Qubit = Qubit (Complex Double)
   deriving (Eq, Show)
 
 data Bit = Bit Bool
   deriving (Eq, Show)
 
--- Natural numbers, should maybe replace ints/numbers. 
+-- | Natural numbers. 
 data Nat = Z | S Nat
   deriving (Eq, Show)
 
