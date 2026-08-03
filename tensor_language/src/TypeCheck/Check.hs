@@ -8,27 +8,36 @@ module TypeCheck.Check (
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, intToNat)
+import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, intToNat, elabFunType)
 import TypeCheck.Monad (TCState (..), TypeError (..), TC, throwTC)
 import Types (Bit (..), Nat (..))
 import qualified Data.Map as Map
 import Control.Monad.State
 
 -- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
-checkDecl :: Decl -> TC Decl
+checkDecl :: Decl -> TC TypedAST.Decl
 checkDecl decl = do
   let funTy = declType decl
-  _ <- mapM (checkFunClause (declInputType funTy) (declOutputType funTy)) (declClauses decl)
-  pure decl
+  clauses <- mapM (checkFunClause (declInputType funTy) (declOutputType funTy)) (declClauses decl)
+  pure
+    TypedAST.Decl
+      { TypedAST.declIdentifier = declIdentifier decl
+      , TypedAST.declType = elabFunType funTy
+      , TypedAST.declClauses = clauses
+      }
 
 
-checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC FunClause
+checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC TypedAST.FunClause
 checkFunClause inputType outputType clause = do
   resetLiveState
-  _ <- bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
+  params <- bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
   -- later: check clauseRhs for linearity / types using liveVar
-  _ <- checkExpr outputType (clauseRhs clause)
-  pure clause
+  rhs <- checkExpr outputType (clauseRhs clause)
+  pure
+    TypedAST.FunClause
+      { TypedAST.clauseParams = params
+      , TypedAST.clauseRhs = rhs
+      }
 
 declInputType :: FunctionTypeExpression -> Maybe TypeExpr
 declInputType (TNonReversibleFunctionNoArg _) = Nothing

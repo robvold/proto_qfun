@@ -3,7 +3,6 @@ module TypeChecker (typeCheck) where
 import AST (Decl (..), Identifier, Program (..), FunctionTypeExpression)
 import qualified TypedAST as TypedAST
 import TypeCheck.Check (checkDecl)
-import TypeCheck.Elaborate (elabProgram)
 import TypeCheck.Monad (TCState (..), TypeError (..), runTC)
 import qualified Data.Map as Map
 import Control.Monad.State
@@ -66,10 +65,8 @@ typeCheck program = runTC $ do
     -- Adds all declerations to the state
     let declarations = addDeclerations program
     modify (\s -> s { declerations = Map.fromList declarations })
-    -- Phase 1: check clause patterns against signatures
-    _ <- mapM checkDecl (programDecls program)
-    -- Phase 2: elaborate surface AST → TypedAST
-    elabProgram program
+    -- One pass: check + elab each decl to TypedAST
+    TypedAST.Program <$> mapM checkDecl (programDecls program)
 
 addDeclerations :: Program -> [(Identifier, FunctionTypeExpression)]
 addDeclerations program =

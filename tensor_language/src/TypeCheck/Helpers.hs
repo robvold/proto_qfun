@@ -5,6 +5,9 @@ module TypeCheck.Helpers (
   requireCompatible,
   compatibleType,
   intToNat,
+  elabPrimType,
+  elabType,
+  elabFunType,
 ) where
 
 import AST (Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..))
@@ -66,3 +69,26 @@ compatibleType expected actual
 intToNat :: Integer -> Nat
 intToNat 0 = Z
 intToNat n = S (intToNat (n - 1))
+
+-- Map surface prim types to TypedAST prim types.
+elabPrimType :: PrimType -> TypedAST.PrimType
+elabPrimType TProgram = TypedAST.TProgram
+elabPrimType TNat = TypedAST.TNat
+elabPrimType TBit = TypedAST.TBit
+elabPrimType TQubit = TypedAST.TQubit
+
+-- Map surface type expressions to TypedAST.
+elabType :: TypeExpr -> TypedAST.TypeExpr
+elabType (TPrim p) = TypedAST.TPrim (elabPrimType p)
+elabType (TVec t n) = TypedAST.TVec (elabType t) n
+elabType (TPolymorphicVec t) = TypedAST.TPolymorphicVec (elabType t)
+elabType (TTuple ts) = TypedAST.TTuple (map elabType ts)
+
+-- Map surface function types to TypedAST.
+elabFunType :: FunctionTypeExpression -> TypedAST.FunctionTypeExpression
+elabFunType (TNonReversibleFunctionNoArg t) =
+  TypedAST.TNonReversibleFunctionNoArg (elabType t)
+elabFunType (TNonReversibleFunction i o) =
+  TypedAST.TNonReversibleFunction (elabType i) (elabType o)
+elabFunType (TReversibleFunction i o) =
+  TypedAST.TReversibleFunction (elabType i) (elabType o)
