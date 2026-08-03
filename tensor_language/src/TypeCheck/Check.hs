@@ -175,9 +175,9 @@ checkExpr expected (ELet bindings body) = do
   body' <- checkExpr expected body
   pure (TypedAST.ELetExpr bindings' body')
 -- Case: synth scrutinee, bind each arm pattern, check body at expected type.
+-- Qubit opacity via pattern rules (no forbidQubitMatch); register split on vectors still ok.
 checkExpr expected (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
-  forbidQubitMatch scrutTy -- TODO: Vurder om jeg engentlig trenger å forbide matching på qubits da qubits er en opaque datatype
   arms' <- mapM (checkCaseArm scrutTy expected) arms
   pure (TypedAST.ECase scrut' arms')
 
@@ -189,17 +189,6 @@ checkCaseArm scrutTy expected (pat, body) = do
   body' <- checkExpr expected body
   modify (\s -> s { liveVar = saved })
   pure (TypedAST.PLeftExpr pat', body')
-
--- Reject pattern matching on qubits / qubit vectors (coverage is Phase 5).
-forbidQubitMatch :: TypeExpr -> TC ()
-forbidQubitMatch (TPrim TQubit) =
-  throwTC (FunctionArgumentTypeError "cannot pattern match on Qubit")
-forbidQubitMatch (TVec (TPrim TQubit) _) =
-  throwTC (FunctionArgumentTypeError "cannot pattern match on Qubit vector")
-forbidQubitMatch (TPolymorphicVec (TPrim TQubit)) =
-  throwTC (FunctionArgumentTypeError "cannot pattern match on Qubit vector")
-forbidQubitMatch _ =
-  pure ()
 
 -- Synth RHS type, bind the let pattern into liveVar, return TypedAST binding.
 checkLetBinding :: (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
@@ -220,7 +209,6 @@ synthExpr (ELet bindings body) = do
 -- Case: result type from the first arm; other arms must match it.
 synthExpr (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
-  forbidQubitMatch scrutTy
   case arms of
     [] ->
       throwTC (FunctionArgumentTypeError "case expression has no arms") --TODO: Should be another error here
