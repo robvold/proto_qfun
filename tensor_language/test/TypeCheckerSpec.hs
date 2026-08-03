@@ -9,6 +9,8 @@ import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
 import TypeCheck.Monad (TypeError (..))
 import TypeChecker (typeCheck)
+import qualified TypedAST as TypedAST
+import Types (Bit (..), Nat (..))
 
 main :: IO ()
 main = defaultMain tests
@@ -18,7 +20,7 @@ tests =
   testGroup
     "TypeChecker"
     [ testGroup
-        "Phase 1 patterns"
+        "Patterns"
         [ testCase "TVec list sugar [q0, q1, q2] binds against Qubit[3]" $
             case typeCheck vec3ListSugarProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
@@ -34,6 +36,34 @@ tests =
               Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
               Right _ -> assertFailure "expected type error for wrong-length list pattern"
         ]
+    , testGroup
+        "Checking"
+        [ testCase "Bit literal 0 elaborates to LitBit" $
+            case typeCheck bitLit0Program of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right prog ->
+                case soleClauseRhs prog of
+                  TypedAST.ELeftExpr (TypedAST.PDataType (TypedAST.LitBit (Bit False))) ->
+                    pure ()
+                  other ->
+                    assertFailure ("expected LitBit False, got: " ++ show other)
+        , testCase "qinit 2 elaborates arg as LitNat" $
+            case typeCheck qinit2Program of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right prog ->
+                case soleClauseRhs prog of
+                  TypedAST.ELeftExpr (TypedAST.PAppFunction "qinit" (TypedAST.PDataType (TypedAST.LitNat n)))
+                    | n == S (S Z) ->
+                        pure ()
+                  other ->
+                    assertFailure ("expected qinit (LitNat 2), got: " ++ show other)
+        , testCase "TVec RHS wrong length is rejected" $
+            case typeCheck vec3RhsWrongLengthProgram of
+              Left (FunctionArgumentTypeError msg) ->
+                assertBool ("unexpected message: " ++ msg) ("wrong length" `isInfixOf` msg)
+              Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
+              Right _ -> assertFailure "expected type error for wrong-length list RHS"
+        ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
           =<< listDirectory "example_programs"
@@ -42,8 +72,17 @@ tests =
 qubit :: TypeExpr
 qubit = TPrim TQubit
 
+-- | Extract the RHS of the sole clause of a program. Helper function for tests.
+soleClauseRhs :: TypedAST.Program -> TypedAST.Expr
+soleClauseRhs (TypedAST.Program [d]) =
+  case TypedAST.declClauses d of
+    [c] -> TypedAST.clauseRhs c
+    _ -> error ("expected a single clause, got: " ++ show (TypedAST.declClauses d))
+soleClauseRhs p =
+  error ("expected a single-decl program, got: " ++ show p)
+
 -- f :: Qubit[3] <-> Qubit[3]
--- f [q0, q1, q2] = q0
+-- f [q0, q1, q2] = [q0, q1, q2]
 vec3ListSugarProgram :: Program
 vec3ListSugarProgram =
   Program
@@ -88,6 +127,57 @@ vec3WrongLengthProgram =
             [ FunClause
                 { clauseParams = listPattern [PName "q0", PName "q1"]
                 , clauseRhs = ELeftExpr (PName "q0") -- It will fail here when TC is more complete.
+                }
+            ]
+        }
+    ]
+
+-- const0 :: Bit
+-- const0 = 0
+bitLit0Program :: Program
+bitLit0Program =
+  Program
+    [ Decl
+        { declIdentifier = "const0"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- f :: Qubit[]
+-- f = qinit 2
+qinit2Program :: Program
+qinit2Program =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TPolymorphicVec qubit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PApply "qinit" (PLitUnresolved 2))
+                }
+            ]
+        }
+    ]
+
+-- f :: Qubit[3] <-> Qubit[3]
+-- f [q0, q1, q2] = [q0, q1]
+vec3RhsWrongLengthProgram :: Program
+vec3RhsWrongLengthProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TVec qubit 3) (TVec qubit 3)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "q0", PName "q1", PName "q2"]
+                , clauseRhs = listExpr [PName "q0", PName "q1"]
                 }
             ]
         }

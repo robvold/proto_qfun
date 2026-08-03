@@ -66,7 +66,6 @@ library
       TypeCheck.Monad
       TypeCheck.Helpers
       TypeCheck.Check
-      TypeCheck.Elaborate
 
     build-depends:
         base ^>=4.22.0.0,
