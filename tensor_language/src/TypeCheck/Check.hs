@@ -27,7 +27,7 @@ checkFunClause inputType outputType clause = do
   resetLiveState
   _ <- bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
   -- later: check clauseRhs for linearity / types using liveVar
-  checkExpr outputType (clauseRhs clause)
+  _ <- checkExpr outputType (clauseRhs clause)
   pure clause
 
 declInputType :: FunctionTypeExpression -> Maybe TypeExpr
@@ -165,28 +165,30 @@ bindLeftPattern (TPrim TNat) (PApply "S" arg) = do -- TODO: Make this use a gene
 bindLeftPattern _ (PApply _ _) =
   throwTC (FunctionArgumentTypeError "function application not allowed in patterns")
 
--- Check an expression against an expected type (Phase 3).
-checkExpr :: TypeExpr -> Expr -> TC ()
-checkExpr expected (ELeftExpr le) = do
-  _ <- checkLeftExpr expected le
-  pure ()
+-- Check an expression against an expected type (also build TypedAST).
+checkExpr :: TypeExpr -> Expr -> TC TypedAST.Expr
+checkExpr expected (ELeftExpr le) =
+  TypedAST.ELeftExpr <$> checkLeftExpr expected le
 -- Let: synth each RHS, bind pattern at that type, then check body.
 checkExpr expected (ELet bindings body) = do
-  mapM_ checkLetBinding bindings
-  checkExpr expected body
+  bindings' <- mapM checkLetBinding bindings
+  body' <- checkExpr expected body
+  pure (TypedAST.ELetExpr bindings' body')
 -- Case: synth scrutinee, bind each arm pattern, check body at expected type.
 checkExpr expected (ECase scrut arms) = do
-  scrutTy <- synthExpr scrut
+  (scrutTy, scrut') <- synthExpr scrut
   forbidQubitMatch scrutTy -- TODO: Vurder om jeg engentlig trenger å forbide matching på qubits da qubits er en opaque datatype
-  mapM_ (checkCaseArm scrutTy expected) arms
+  arms' <- mapM (checkCaseArm scrutTy expected) arms
+  pure (TypedAST.ECase scrut' arms')
 
 -- One case arm: bind pattern vars for the body only, then restore liveVar.
-checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC ()
+checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
 checkCaseArm scrutTy expected (pat, body) = do
   saved <- gets liveVar
-  _ <- bindLeftPattern scrutTy pat
-  checkExpr expected body
+  pat' <- bindLeftPattern scrutTy pat
+  body' <- checkExpr expected body
   modify (\s -> s { liveVar = saved })
+  pure (TypedAST.PLeftExpr pat', body')
 
 -- Reject pattern matching on qubits / qubit vectors (coverage is Phase 5).
 forbidQubitMatch :: TypeExpr -> TC ()
@@ -199,40 +201,41 @@ forbidQubitMatch (TPolymorphicVec (TPrim TQubit)) =
 forbidQubitMatch _ =
   pure ()
 
--- Synth RHS type, then bind the let pattern into liveVar.
-checkLetBinding :: (LeftExpr, Expr) -> TC ()
+-- Synth RHS type, bind the let pattern into liveVar, return TypedAST binding.
+checkLetBinding :: (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
 checkLetBinding (pat, rhs) = do
-  ty <- synthExpr rhs
-  _ <- bindLeftPattern ty pat
-  pure ()
+  (ty, rhs') <- synthExpr rhs
+  pat' <- bindLeftPattern ty pat
+  pure (TypedAST.PLeftExpr pat', rhs')
 
--- Synthesize the type of an expression.
-synthExpr :: Expr -> TC TypeExpr
+-- Synthesize the type of an expression (also build TypedAST).
+synthExpr :: Expr -> TC (TypeExpr, TypedAST.Expr)
 synthExpr (ELeftExpr le) = do
-  (ty, _) <- synthLeftExpr le
-  pure ty
+  (ty, le') <- synthLeftExpr le
+  pure (ty, TypedAST.ELeftExpr le')
 synthExpr (ELet bindings body) = do
-  mapM_ checkLetBinding bindings
-  synthExpr body
+  bindings' <- mapM checkLetBinding bindings
+  (ty, body') <- synthExpr body
+  pure (ty, TypedAST.ELetExpr bindings' body')
 -- Case: result type from the first arm; other arms must match it.
 synthExpr (ECase scrut arms) = do
-  scrutTy <- synthExpr scrut
+  (scrutTy, scrut') <- synthExpr scrut
   forbidQubitMatch scrutTy
   case arms of
     [] ->
       throwTC (FunctionArgumentTypeError "case expression has no arms") --TODO: Should be another error here
     ((pat, body) : rest) -> do
-      resultTy <- synthCaseArm scrutTy pat body -- CHecks first arm
-      mapM_ (\(p, b) -> checkCaseArm scrutTy resultTy (p, b)) rest -- Checks arms agains type of first arm
-      pure resultTy
+      (resultTy, firstArm) <- synthCaseArm scrutTy pat body -- Checks first arm
+      restArms <- mapM (checkCaseArm scrutTy resultTy) rest -- Checks arms agains type of first arm
+      pure (resultTy, TypedAST.ECase scrut' (firstArm : restArms))
 
-synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC TypeExpr
+synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.Pattern, TypedAST.Expr))
 synthCaseArm scrutTy pat body = do
   saved <- gets liveVar
-  _ <- bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
-  ty <- synthExpr body
+  pat' <- bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
+  (ty, body') <- synthExpr body
   modify (\s -> s { liveVar = saved })
-  pure ty -- Returns the type of the (right hand side) of the case arm
+  pure (ty, (TypedAST.PLeftExpr pat', body')) -- Returns the type of the (right hand side) of the case arm
 
 -- Synthesize the type of a left-expression (also build TypedAST).
 synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
