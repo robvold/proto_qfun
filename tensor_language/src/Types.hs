@@ -10,7 +10,7 @@ data Bit = Bit Bool
   deriving (Eq, Show)
 
 -- | Natural numbers. 
-data Nat = Z | S Nat
+data Nat = Zero | Succ Nat
   deriving (Eq, Show)
 
 -- Possibly implement a type for a quantum register that functions work with instead of working with qubits and bits

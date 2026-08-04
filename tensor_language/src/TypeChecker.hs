@@ -1,10 +1,10 @@
 module TypeChecker (typeCheck) where
 
-import AST (Decl (..), Identifier, Program (..), FunctionTypeExpression)
+import AST (Program (..))
 import qualified TypedAST as TypedAST
 import TypeCheck.Check (checkDecl)
+import TypeCheck.Helpers (buildDeclMap)
 import TypeCheck.Monad (TCState (..), TypeError (..), runTC)
-import qualified Data.Map as Map
 import Control.Monad.State
 -- RFun type checker:
 
@@ -32,12 +32,7 @@ import Control.Monad.State
 
 typeCheck :: Program -> Either TypeError TypedAST.Program
 typeCheck program = runTC $ do
-    -- Adds all declerations to the state
-    let declarations = addDeclerations program
-    modify (\s -> s { declerations = Map.fromList declarations })
+    declMap <- buildDeclMap program
+    modify (\s -> s { declerations = declMap })
     -- Check + elab each decl to TypedAST
     TypedAST.Program <$> mapM checkDecl (programDecls program)
-
-addDeclerations :: Program -> [(Identifier, FunctionTypeExpression)]
-addDeclerations program =
-  map (\d -> (declIdentifier d, declType d)) (programDecls program)

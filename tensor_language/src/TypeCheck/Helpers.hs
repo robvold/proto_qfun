@@ -3,6 +3,8 @@ module TypeCheck.Helpers (
   builtins,
   nullaryData,
   succNat,
+  isConstructorName,
+  buildDeclMap,
   requireCompatible,
   compatibleType,
   intToNat,
@@ -11,11 +13,12 @@ module TypeCheck.Helpers (
   elabFunType,
 ) where
 
-import AST (Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..))
+import AST (Decl (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), PrimType (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Monad (TypeError (..), TC, throwTC)
+import TypeCheck.Monad (TypeError (..), ReservedNameKind (..), TC, throwTC)
 import Types (Nat (..))
 import qualified Data.Map as Map
+import Control.Monad (foldM)
 
 -- Builtin signatures.
 builtins :: Map.Map Identifier FunctionTypeExpression
@@ -23,7 +26,10 @@ builtins = Map.fromList
   [ ("H", TReversibleFunction qubit qubit)
   , ("I", TReversibleFunction qubit qubit)
   , ("X", TReversibleFunction qubit qubit)
+  , ("Y", TReversibleFunction qubit qubit)
   , ("Z", TReversibleFunction qubit qubit)
+  , ("S", TReversibleFunction qubit qubit)
+  , ("T", TReversibleFunction qubit qubit)
   , ("CNOT", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
   , ("meas", TNonReversibleFunction qubit (TPrim TBit))
   , ("measure", TNonReversibleFunction (TPolymorphicVec qubit) (TPolymorphicVec (TPrim TBit)))
@@ -32,18 +38,52 @@ builtins = Map.fromList
   where
     qubit = TPrim TQubit
 
--- Names that are nullary *data* at a fixed type (not functions, not vars).
--- Look up after liveVar miss and before function lookup.
--- Pauli Z gate stays a function only via PApply / builtins, never as bare PName data.
+-- | Names that are nullary *data* at a fixed type.
 nullaryData :: Map.Map Identifier (TypedAST.DataType, TypeExpr)
 nullaryData = Map.fromList
-  [ ("Z", (TypedAST.LitNat Z, TPrim TNat))
+  [ ("Zero", (TypedAST.LitNat Zero, TPrim TNat))
   ]
 
--- Fold a checked Nat argument into LitNat (S …). Peano stays LitNat only.
+-- Unary Peano constructor (surface name Succ).
+unaryConstructorNames :: [Identifier]
+unaryConstructorNames = ["Succ"]
+
+isConstructorName :: Identifier -> Bool
+isConstructorName name =
+  Map.member name nullaryData || name `elem` unaryConstructorNames
+
+isBuiltinName :: Identifier -> Bool
+isBuiltinName name =
+  Map.member name builtins
+
+-- Reject user declarations that collide with constructors or builtins.
+validateDeclIdentifier :: Identifier -> TC ()
+validateDeclIdentifier name
+  | isConstructorName name =
+      throwTC (ReservedNameError name ConstructorName)
+  | isBuiltinName name =
+      throwTC (ReservedNameError name BuiltinName)
+  | otherwise =
+      pure ()
+
+buildDeclMap :: Program -> TC (Map.Map Identifier FunctionTypeExpression)
+buildDeclMap program =
+  foldM insertDecl mempty (programDecls program)
+  
+insertDecl :: Map.Map Identifier FunctionTypeExpression -> Decl -> TC (Map.Map Identifier FunctionTypeExpression)
+insertDecl declMap decl = do
+  let name = declIdentifier decl
+  validateDeclIdentifier name
+  case Map.lookup name declMap of
+    Just _ ->
+      throwTC (DuplicateIdentifierError ("duplicate declaration: " ++ name))
+    Nothing ->
+      pure (Map.insert name (declType decl) declMap)
+
+
 succNat :: TypedAST.LeftExpr -> TC TypedAST.LeftExpr
 succNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
-  pure (TypedAST.PDataType (TypedAST.LitNat (S nat)))
+  pure (TypedAST.PDataType (TypedAST.LitNat (Succ nat)))
 succNat _ =
   throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 
@@ -72,8 +112,8 @@ compatibleType expected actual
 
 -- Convert a non-negative Integer to Peano Nat.
 intToNat :: Integer -> Nat
-intToNat 0 = Z
-intToNat n = S (intToNat (n - 1))
+intToNat 0 = Zero
+intToNat n = Succ (intToNat (n - 1))
 
 -- Map surface prim types to TypedAST prim types.
 elabPrimType :: PrimType -> TypedAST.PrimType

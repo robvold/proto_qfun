@@ -8,8 +8,8 @@ module TypeCheck.Check (
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, intToNat, elabFunType)
-import TypeCheck.Monad (TCState (..), FunctionArity (..), TypeError (..), TC, throwTC)
+import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, intToNat, elabFunType, isConstructorName)
+import TypeCheck.Monad (TCState (..), FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..), TC, throwTC)
 import Types (Bit (..))
 import qualified Data.Map as Map
 import Control.Monad.State
@@ -64,11 +64,12 @@ addLiveVar :: Identifier -> TypeExpr -> TC ()
 addLiveVar name ty = do
   lives <- gets liveVar
   decls <- gets declerations
-  case (Map.lookup name lives, Map.lookup name decls, Map.lookup name builtins) of
-    (Just _, _, _) -> throwTC (DuplicateIdentifierError ("variable already live: " ++ name))
-    (_, Just _, _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
-    (_, _, Just _) -> throwTC (DuplicateIdentifierError ("variable name same as builtin function name: " ++ name))
-    (Nothing, Nothing, Nothing) -> modify (\s -> s { liveVar = Map.insert name ty (liveVar s) })
+  case (Map.lookup name lives, Map.lookup name decls, Map.lookup name builtins, isConstructorName name) of
+    (Just _, _, _, _) -> throwTC (DuplicateIdentifierError ("variable already live: " ++ name))
+    (_, Just _, _, _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
+    (_, _, Just _, _) -> throwTC (DuplicateIdentifierError ("variable name same as builtin function name: " ++ name))
+    (_, _, _, True) -> throwTC (ReservedNameError name ConstructorName)
+    (Nothing, Nothing, Nothing, _) -> modify (\s -> s { liveVar = Map.insert name ty (liveVar s) })
 
 -- Resets state. Used after each function clause is checked.
 resetLiveState :: TC ()
@@ -97,7 +98,7 @@ bindTypePattern _ PNoArg =
 
 -- Match a LeftExpr pattern against a concrete type (bind + elab).
 bindLeftPattern :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
--- Nullary data (e.g. Peano Z) or variable binding.
+-- Nullary data (e.g. Peano Zero) or variable binding.
 bindLeftPattern expectedType (PName name) =
   case Map.lookup name nullaryData of
     Just (dt, ty) -> do
@@ -160,8 +161,8 @@ bindLeftPattern (TPrim TBit) (PLitUnresolved n)
       throwTC (InvalidPatternError "Bit literal must be 0 or 1")
 bindLeftPattern _ (PLitUnresolved _) =
   throwTC (InvalidPatternError "literal pattern at incompatible type")
--- Peano successor at Nat: fold closed S … Z into LitNat.
-bindLeftPattern (TPrim TNat) (PApply "S" arg) =
+-- Peano successor at Nat: fold closed Succ … Zero into LitNat.
+bindLeftPattern (TPrim TNat) (PApply "Succ" arg) =
   bindLeftPattern (TPrim TNat) arg >>= succNat
 -- Function application is not allowed in patterns.
 bindLeftPattern _ (PApply _ _) =
@@ -186,13 +187,13 @@ checkExpr expected (ECase scrut arms) = do
   pure (TypedAST.ECase scrut' arms')
 
 -- One case arm: bind pattern vars for the body only, then restore liveVar.
-checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
+checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC (TypedAST.LeftExpr, TypedAST.Expr)
 checkCaseArm scrutTy expected (pat, body) = do
   saved <- gets liveVar
   pat' <- bindLeftPattern scrutTy pat
   body' <- checkExpr expected body
   modify (\s -> s { liveVar = saved })
-  pure (TypedAST.PLeftExpr pat', body')
+  pure (pat', body')
 
 -- Synth RHS type, bind the let pattern into liveVar, return TypedAST binding.
 checkLetBinding :: (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
@@ -221,13 +222,13 @@ synthExpr (ECase scrut arms) = do
       restArms <- mapM (checkCaseArm scrutTy resultTy) rest -- Checks arms agains type of first arm
       pure (resultTy, TypedAST.ECase scrut' (firstArm : restArms))
 
-synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.Pattern, TypedAST.Expr))
+synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.LeftExpr, TypedAST.Expr))
 synthCaseArm scrutTy pat body = do
   saved <- gets liveVar
   pat' <- bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
   (ty, body') <- synthExpr body
   modify (\s -> s { liveVar = saved })
-  pure (ty, (TypedAST.PLeftExpr pat', body')) -- Returns the type of the (right hand side) of the case arm
+  pure (ty, (pat', body')) -- Returns the type of the (right hand side) of the case arm
 
 -- Resolve a bare name as a live variable, nullary data, or nullary function.
 resolveName :: Identifier -> TC (TypeExpr, TypedAST.LeftExpr)
@@ -243,7 +244,7 @@ resolveName name = do
 
 -- Synthesize the type of a left-expression (also build TypedAST).
 synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
-synthLeftExpr (PApply "S" arg) = do
+synthLeftExpr (PApply "Succ" arg) = do
   arg' <- checkLeftExpr (TPrim TNat) arg
   result <- succNat arg'
   pure (TPrim TNat, result)
@@ -287,8 +288,8 @@ checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
 checkLeftExpr (TPrim TProgram) le = do
   (_, le') <- synthLeftExpr le
   pure le'
--- Peano successor at Nat: fold closed S … Z into LitNat.
-checkLeftExpr (TPrim TNat) (PApply "S" arg) =
+-- Peano successor at Nat: fold closed Succ … Zero into LitNat.
+checkLeftExpr (TPrim TNat) (PApply "Succ" arg) =
   checkLeftExpr (TPrim TNat) arg >>= succNat
 -- Function application.
 checkLeftExpr expected (PApply name arg) =

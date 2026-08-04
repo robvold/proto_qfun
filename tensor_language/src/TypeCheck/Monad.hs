@@ -1,6 +1,7 @@
 module TypeCheck.Monad (
   TCState (..),
   FunctionArity (..),
+  ReservedNameKind (..),
   TypeError (..),
   TC,
   runTC,
@@ -21,6 +22,11 @@ data FunctionArity
   = NoArguments
   | OneArgument
 
+data ReservedNameKind
+  = ConstructorName
+  | BuiltinName
+  deriving (Eq, Show)
+
 data TypeError 
   = FunctionArgumentTypeError String 
   | LinearityError String
@@ -32,6 +38,7 @@ data TypeError
   | CannotSynthesizeError String
   | InvalidPatternError String
   | ReversibleCallError Identifier
+  | ReservedNameError Identifier ReservedNameKind
 
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
@@ -55,6 +62,10 @@ instance Show TypeError where
     "invalid pattern: " ++ message
   show (ReversibleCallError name) =
     "reversible function cannot call non-reversible function: " ++ name
+  show (ReservedNameError name ConstructorName) =
+    "declaration name conflicts with constructor: " ++ name
+  show (ReservedNameError name BuiltinName) =
+    "declaration name conflicts with builtin: " ++ name
 
 showArgumentCount :: FunctionArity -> String
 showArgumentCount NoArguments = "no arguments"

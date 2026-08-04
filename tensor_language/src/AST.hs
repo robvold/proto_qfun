@@ -66,12 +66,12 @@ data Pattern
   deriving (Eq, Show)
 
 data LeftExpr
-  = PName Identifier -- Variable name (x), or nullary function or constructor (Z) application.
+  = PName Identifier -- Variable name (x), or nullary function or constructor (Zero) application.
   | PCons LeftExpr LeftExpr -- list cons (x:xs)
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
   | PLitUnresolved Integer -- unresolved numeric literal (Nat or Bit)
-  | PApply Identifier LeftExpr -- Function or constructor application, e.g. @CNOT [q1, q2]@ or @S Z@
+  | PApply Identifier LeftExpr -- Function or constructor application, e.g. @CNOT [q1, q2]@ or @Succ Zero@
 -- | PParen a -- parenthesized expression (e.g. nested expressions or patterns) 
   deriving (Eq, Show)
 

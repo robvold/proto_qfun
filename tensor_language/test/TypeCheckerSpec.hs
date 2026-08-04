@@ -7,7 +7,7 @@ import System.Directory (listDirectory)
 import System.FilePath ((</>), takeExtension)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
-import TypeCheck.Monad (TypeError (..))
+import TypeCheck.Monad (ReservedNameKind (..), TypeError (..))
 import TypeChecker (typeCheck)
 import qualified TypedAST as TypedAST
 import Types (Bit (..), Nat (..))
@@ -53,7 +53,7 @@ tests =
               Right prog ->
                 case soleClauseRhs prog of
                   TypedAST.ELeftExpr (TypedAST.PAppFunction "qinit" (TypedAST.PDataType (TypedAST.LitNat n)))
-                    | n == S (S Z) ->
+                    | n == Succ (Succ Zero) ->
                         pure ()
                   other ->
                     assertFailure ("expected qinit (LitNat 2), got: " ++ show other)
@@ -68,6 +68,30 @@ tests =
               Left EmptyCaseError -> pure ()
               Left err -> assertFailure ("expected EmptyCaseError, got: " ++ show err)
               Right _ -> assertFailure "expected empty case error"
+        ]
+    , testGroup
+        "Declaration names"
+        [ testCase "decl named Zero is rejected" $
+            case typeCheck declNamedZeroProgram of
+              Left (ReservedNameError "Zero" ConstructorName) -> pure ()
+              Left err -> assertFailure ("expected ReservedNameError Zero, got: " ++ show err)
+              Right _ -> assertFailure "expected reserved constructor name error"
+        , testCase "decl named Succ is rejected" $
+            case typeCheck declNamedSuccProgram of
+              Left (ReservedNameError "Succ" ConstructorName) -> pure ()
+              Left err -> assertFailure ("expected ReservedNameError Succ, got: " ++ show err)
+              Right _ -> assertFailure "expected reserved constructor name error"
+        , testCase "decl named Z is rejected" $
+            case typeCheck declNamedZProgram of
+              Left (ReservedNameError "Z" BuiltinName) -> pure ()
+              Left err -> assertFailure ("expected ReservedNameError Z, got: " ++ show err)
+              Right _ -> assertFailure "expected reserved builtin name error"
+        , testCase "duplicate declaration is rejected" $
+            case typeCheck duplicateDeclProgram of
+              Left (DuplicateIdentifierError msg) ->
+                assertBool ("unexpected message: " ++ msg) ("duplicate declaration" `isInfixOf` msg)
+              Left err -> assertFailure ("expected DuplicateIdentifierError, got: " ++ show err)
+              Right _ -> assertFailure "expected duplicate declaration error"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -200,6 +224,85 @@ emptyCaseProgram =
             [ FunClause
                 { clauseParams = PNoArg
                 , clauseRhs = ECase (ELeftExpr (PLitUnresolved 0)) []
+                }
+            ]
+        }
+    ]
+
+-- Zero :: Bit
+-- Zero = 0
+declNamedZeroProgram :: Program
+declNamedZeroProgram =
+  Program
+    [ Decl
+        { declIdentifier = "Zero"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- Succ :: Bit
+-- Succ = 0
+declNamedSuccProgram :: Program
+declNamedSuccProgram =
+  Program
+    [ Decl
+        { declIdentifier = "Succ"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- Z :: Bit
+-- Z = 0
+declNamedZProgram :: Program
+declNamedZProgram =
+  Program
+    [ Decl
+        { declIdentifier = "Z"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- f :: Bit
+-- f = 0
+-- f = 1
+duplicateDeclProgram :: Program
+duplicateDeclProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    , Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 1)
                 }
             ]
         }

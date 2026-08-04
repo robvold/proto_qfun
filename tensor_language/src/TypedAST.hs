@@ -66,7 +66,7 @@ data LeftExpr
   | PCons LeftExpr LeftExpr -- list cons (x:xs)
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
-  | PDataType DataType -- constructor application, e.g. @Z@ or @S Z@
+  | PDataType DataType -- constructor application, e.g. @Zero@ or @Succ Zero@
   | PAppFunction Identifier LeftExpr -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
   | PAppFunctionNoArg Identifier -- quantumTeleport
   deriving (Eq, Show)
@@ -80,24 +80,7 @@ data DataType
 -- | Surface expressions
 data Expr
   = ELetExpr [(Pattern, Expr)] Expr
-  | ECase Expr [(Pattern, Expr)] -- case arm patterns are patterns (usually @PLeftExpr@)
+  | ECase Expr [(LeftExpr, Expr)] -- case arm binders are left-expression patterns
   | ELeftExpr (LeftExpr) -- variables, literals, lists, tuples
   deriving (Eq, Show)
 
-
--- TODO:
--- Remove any duplicates from the untyped AST.
--- Do this after TC is done.
-
--- From Old TypedAST.hs:
--- -- | A fully checked program with input/output types recorded on each declaration.
--- newtype TypedProgram = TypedProgram {typedProgramDecls :: [TypedDecl]}
---   deriving (Eq, Show)
-
--- -- | A declaration whose clause parameter patterns match its declared input type.
--- data TypedDecl = TypedDecl
---   { typedDeclOrigin :: Decl
---   , typedInput :: Maybe TypeExpr
---   , typedOutput :: TypeExpr
---   }
---   deriving (Eq, Show)
