@@ -14,7 +14,6 @@ import Types (Bit (..))
 import qualified Data.Map as Map
 import Control.Monad.State
 
--- "given a decl, run in the current TC context, where the declerations are already added to the state, and return the decl"
 checkDecl :: Decl -> TC TypedAST.Decl
 checkDecl decl = do
   let funTy = declType decl
@@ -282,7 +281,6 @@ synthConsTail elemTy _ rest = do
   pure (TPolymorphicVec elemTy, rest')
 
 
--- TODO: See if this can be merged with the bindLeftPattern function
 -- Check a left-expression against an expected type (also build TypedAST).
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
 -- Entry point @Program@: only require the expression is well-typed at its own type.
