@@ -1,4 +1,4 @@
-module Types(Qubit, Bit(..), Nat(..)) where
+module Types(Qubit, Bit(..), Nat(..), intToNat, natToInteger) where
 
 import Data.Complex (Complex)
 
@@ -12,5 +12,13 @@ data Bit = Bit Bool
 -- | Natural numbers. 
 data Nat = Zero | Succ Nat
   deriving (Eq, Show)
+
+intToNat :: Integer -> Nat
+intToNat 0 = Zero
+intToNat n = Succ (intToNat (n - 1))
+
+natToInteger :: Nat -> Integer
+natToInteger Zero = 0
+natToInteger (Succ n) = 1 + natToInteger n
 
 -- Possibly implement a type for a quantum register that functions work with instead of working with qubits and bits

@@ -7,7 +7,6 @@ module TypeCheck.Helpers (
   buildDeclMap,
   requireCompatible,
   compatibleType,
-  intToNat,
   elabPrimType,
   elabType,
   elabFunType,
@@ -87,7 +86,8 @@ succNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
 succNat _ =
   throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 
--- Exact match, or sized <-> polymorphic vector with the same element type.
+-- Exact match, or sized vector where a polymorphic vector is expected (same element type).
+-- TVec e n never accepts TPolymorphicVec — length must be known at the call site.
 requireCompatible :: TypeExpr -> TypeExpr -> TC ()
 requireCompatible expected actual
   | compatibleType expected actual =
@@ -99,10 +99,6 @@ compatibleType :: TypeExpr -> TypeExpr -> Bool
 compatibleType expected actual
   | expected == actual =
       True
-  | TVec e _ <- expected
-  , TPolymorphicVec e' <- actual
-  , e == e' =
-      True
   | TPolymorphicVec e <- expected
   , TVec e' _ <- actual
   , e == e' =
@@ -110,10 +106,6 @@ compatibleType expected actual
   | otherwise =
       False
 
--- Convert a non-negative Integer to Peano Nat.
-intToNat :: Integer -> Nat
-intToNat 0 = Zero
-intToNat n = Succ (intToNat (n - 1))
 
 -- Map surface prim types to TypedAST prim types.
 elabPrimType :: PrimType -> TypedAST.PrimType
