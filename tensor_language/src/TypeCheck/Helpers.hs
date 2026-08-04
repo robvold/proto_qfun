@@ -2,6 +2,7 @@
 module TypeCheck.Helpers (
   builtins,
   nullaryData,
+  succNat,
   requireCompatible,
   compatibleType,
   intToNat,
@@ -38,6 +39,13 @@ nullaryData :: Map.Map Identifier (TypedAST.DataType, TypeExpr)
 nullaryData = Map.fromList
   [ ("Z", (TypedAST.LitNat Z, TPrim TNat))
   ]
+
+-- Fold a checked Nat argument into LitNat (S …). Peano stays LitNat only.
+succNat :: TypedAST.LeftExpr -> TC TypedAST.LeftExpr
+succNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
+  pure (TypedAST.PDataType (TypedAST.LitNat (S nat)))
+succNat _ =
+  throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 
 -- Exact match, or sized <-> polymorphic vector with the same element type.
 requireCompatible :: TypeExpr -> TypeExpr -> TC ()

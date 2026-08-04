@@ -8,9 +8,9 @@ module TypeCheck.Check (
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, intToNat, elabFunType)
+import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, intToNat, elabFunType)
 import TypeCheck.Monad (TCState (..), TypeError (..), TC, throwTC)
-import Types (Bit (..), Nat (..))
+import Types (Bit (..))
 import qualified Data.Map as Map
 import Control.Monad.State
 
@@ -31,7 +31,6 @@ checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC TypedAST.FunClau
 checkFunClause inputType outputType clause = do
   resetLiveState
   params <- bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
-  -- later: check clauseRhs for linearity / types using liveVar
   rhs <- checkExpr outputType (clauseRhs clause)
   pure
     TypedAST.FunClause
@@ -163,13 +162,8 @@ bindLeftPattern (TPrim TBit) (PLitUnresolved n)
 bindLeftPattern _ (PLitUnresolved _) =
   throwTC (FunctionArgumentTypeError "literal pattern at incompatible type")
 -- Peano successor at Nat: fold closed S … Z into LitNat.
-bindLeftPattern (TPrim TNat) (PApply "S" arg) = do -- TODO: Make this use a generic function for constructors. 
-  arg' <- bindLeftPattern (TPrim TNat) arg
-  case arg' of
-    TypedAST.PDataType (TypedAST.LitNat nat) ->
-      pure (TypedAST.PDataType (TypedAST.LitNat (S nat)))
-    _ ->
-      throwTC (FunctionArgumentTypeError "Peano successor in patterns must be a closed Nat (fold to LitNat)")
+bindLeftPattern (TPrim TNat) (PApply "S" arg) =
+  bindLeftPattern (TPrim TNat) arg >>= succNat
 -- Function application is not allowed in patterns.
 bindLeftPattern _ (PApply _ _) =
   throwTC (FunctionArgumentTypeError "function application not allowed in patterns")
@@ -238,11 +232,8 @@ synthCaseArm scrutTy pat body = do
 synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 synthLeftExpr (PApply "S" arg) = do
   arg' <- checkLeftExpr (TPrim TNat) arg
-  case arg' of
-    TypedAST.PDataType (TypedAST.LitNat nat) ->
-      pure (TPrim TNat, TypedAST.PDataType (TypedAST.LitNat (S nat)))
-    _ ->
-      throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
+  result <- succNat arg'
+  pure (TPrim TNat, result)
 synthLeftExpr (PApply name arg) =
   checkCallResult name (Just arg)
 synthLeftExpr (PName name) = do
@@ -295,13 +286,8 @@ checkLeftExpr (TPrim TProgram) le = do
   (_, le') <- synthLeftExpr le
   pure le'
 -- Peano successor at Nat: fold closed S … Z into LitNat.
-checkLeftExpr (TPrim TNat) (PApply "S" arg) = do
-  arg' <- checkLeftExpr (TPrim TNat) arg
-  case arg' of
-    TypedAST.PDataType (TypedAST.LitNat nat) ->
-      pure (TypedAST.PDataType (TypedAST.LitNat (S nat)))
-    _ ->
-      throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
+checkLeftExpr (TPrim TNat) (PApply "S" arg) =
+  checkLeftExpr (TPrim TNat) arg >>= succNat
 -- Function application.
 checkLeftExpr expected (PApply name arg) =
   checkCall expected name (Just arg)
