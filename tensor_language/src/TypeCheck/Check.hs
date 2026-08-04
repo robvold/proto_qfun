@@ -230,6 +230,18 @@ synthCaseArm scrutTy pat body = do
   modify (\s -> s { liveVar = saved })
   pure (ty, (TypedAST.PLeftExpr pat', body')) -- Returns the type of the (right hand side) of the case arm
 
+-- Resolve a bare name as a live variable, nullary data, or nullary function.
+resolveName :: Identifier -> TC (TypeExpr, TypedAST.LeftExpr)
+resolveName name = do
+  lives <- gets liveVar
+  case (Map.lookup name lives, Map.lookup name nullaryData) of
+    (Just ty, _) ->
+      pure (ty, TypedAST.PVar name)
+    (Nothing, Just (dt, ty)) ->
+      pure (ty, TypedAST.PDataType dt)
+    (Nothing, Nothing) ->
+      checkCallResult name Nothing
+
 -- Synthesize the type of a left-expression (also build TypedAST).
 synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 synthLeftExpr (PApply "S" arg) = do
@@ -238,17 +250,8 @@ synthLeftExpr (PApply "S" arg) = do
   pure (TPrim TNat, result)
 synthLeftExpr (PApply name arg) =
   checkCallResult name (Just arg)
-synthLeftExpr (PName name) = do
-  lives <- gets liveVar
-  case Map.lookup name lives of -- TODO: Clean this up to a single case on a tupple
-    Just ty ->
-      pure (ty, TypedAST.PVar name)
-    Nothing ->
-      case Map.lookup name nullaryData of
-        Just (dt, ty) ->
-          pure (ty, TypedAST.PDataType dt)
-        Nothing ->
-          checkCallResult name Nothing
+synthLeftExpr (PName name) =
+  resolveName name
 -- Lit heuristic without expected type: Nat.
 synthLeftExpr (PLitUnresolved n)
   | n >= 0 =
@@ -294,20 +297,10 @@ checkLeftExpr (TPrim TNat) (PApply "S" arg) =
 checkLeftExpr expected (PApply name arg) =
   checkCall expected name (Just arg)
 -- Live variable, nullary data, or nullary function.
-checkLeftExpr expected (PName name) = do -- TODO: Clean this up to a single case on a tupple
-  lives <- gets liveVar
-  case Map.lookup name lives of
-    Just ty -> do
-      requireCompatible expected ty
-      pure (TypedAST.PVar name)
-    Nothing ->
-      case Map.lookup name nullaryData of
-        Just (dt, ty) -> do
-          requireCompatible expected ty
-          pure (TypedAST.PDataType dt)
-        -- Nullary function call.
-        Nothing ->
-          checkCall expected name Nothing
+checkLeftExpr expected (PName name) = do
+  (actual, name') <- resolveName name
+  requireCompatible expected actual
+  pure name'
 -- Numeric literals at Nat / Bit.
 checkLeftExpr (TPrim TNat) (PLitUnresolved n)
   | n >= 0 =
