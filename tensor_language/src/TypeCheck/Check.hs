@@ -268,7 +268,6 @@ synthLeftExpr (PCons e es) = do
   (ty, es') <- synthConsTail elemTy 1 es
   pure (ty, TypedAST.PCons e' es')
 
--- TODO: Potentially move the integer into a reader(or state)-monad to avoid passing it around
 -- Finish synthesizing a cons list (proper → TVec; improper → TPolymorphicVec).
 synthConsTail :: TypeExpr -> Integer -> LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr) 
 synthConsTail elemTy n PNil =
@@ -382,45 +381,3 @@ checkCallResult name mArg = do
         (TReversibleFunction _ _, Nothing) ->
           throwTC (FunctionArityError name OneArgument NoArguments)
 
------------------
--- Old code:
------------------
-
--- checkDecl :: Decl -> Either TypeError Decl
--- checkDecl decl = do
---     -- check signature matching input
---     maybe (pure ()) Left (signatureMatch decl)
---     -- what to do with signature? Should I save it in some state?
---     -- check linear use of input parameters and live/killed variables
---     let rev = isReversible (declType decl)
---     case rev of
---         True -> checkReversibleDecl decl
---         False -> checkNonReversibleDecl decl
---     -- run two different functions depending on if the function is reversible or not
---     -- remember to check that call to non-reversible functions are only made in non-reversible functions! Need to check this!
---     --checkFunClauses <- mapM checkFunClause (declClauses decl)
---     pure decl
-
--- signatureMatch :: Decl -> Maybe TypeError
--- signatureMatch _decl = Nothing
-
--- isReversible :: FunctionTypeExpression -> Bool
--- isReversible funType =
---   case funType of
---     TNonReversibleFunctionNoArg _ -> False
---     TNonReversibleFunction _ _ -> False
---     TReversibleFunction _ _ -> True
-
--- checkReversibleDecl :: Decl -> Either TypeError Decl
--- checkReversibleDecl decl = do
---     -- 
---     -- check that the function doesn't call any non-reversible functions
---     pure decl
-
--- checkNonReversibleDecl :: Decl -> Either TypeError Decl
--- checkNonReversibleDecl decl = do
---     pure decl
-
--- checkFunClause :: FunClause -> Either TypeError FunClause
--- checkFunClause clause = do
---  pure clause
