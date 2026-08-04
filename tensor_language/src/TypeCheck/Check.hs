@@ -9,7 +9,7 @@ module TypeCheck.Check (
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
 import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, intToNat, elabFunType)
-import TypeCheck.Monad (TCState (..), TypeError (..), TC, throwTC)
+import TypeCheck.Monad (TCState (..), FunctionArity (..), TypeError (..), TC, throwTC)
 import Types (Bit (..))
 import qualified Data.Map as Map
 import Control.Monad.State
@@ -83,9 +83,9 @@ bindPattern :: Maybe TypeExpr -> Pattern -> TC TypedAST.Pattern
 bindPattern Nothing PNoArg =
   pure TypedAST.PNoArg
 bindPattern Nothing _ =
-  throwTC (FunctionArgumentTypeError "nullary function must use a no-argument pattern")
+  throwTC (InvalidPatternError "nullary function must use a no-argument pattern")
 bindPattern (Just _) PNoArg =
-  throwTC (FunctionArgumentTypeError "function with an input type cannot use a no-argument pattern")
+  throwTC (InvalidPatternError "function with an input type cannot use a no-argument pattern")
 bindPattern (Just expectedType) pat =
   bindTypePattern expectedType pat
 
@@ -94,7 +94,7 @@ bindTypePattern :: TypeExpr -> Pattern -> TC TypedAST.Pattern
 bindTypePattern expectedType (PLeftExpr le) =
   TypedAST.PLeftExpr <$> bindLeftPattern expectedType le
 bindTypePattern _ PNoArg =
-  throwTC (FunctionArgumentTypeError "unexpected no-argument pattern")
+  throwTC (InvalidPatternError "unexpected no-argument pattern")
 
 -- Match a LeftExpr pattern against a concrete type (bind + elab).
 bindLeftPattern :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
@@ -114,25 +114,25 @@ bindLeftPattern (TTuple tys) (PTuple pats)
       -- uncurry lets bindLeftPattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
       TypedAST.PTuple <$> mapM (uncurry bindLeftPattern) (zip tys pats)
   | otherwise =
-      throwTC (FunctionArgumentTypeError "tuple pattern has wrong arity")
+      throwTC (InvalidPatternError "tuple pattern has wrong arity")
 bindLeftPattern (TTuple _) _ =
-  throwTC (FunctionArgumentTypeError "expected a tuple pattern")
+  throwTC (InvalidPatternError "expected a tuple pattern")
 bindLeftPattern _ (PTuple _) =
-  throwTC (FunctionArgumentTypeError "tuple pattern used at non-tuple type")
+  throwTC (InvalidPatternError "tuple pattern used at non-tuple type")
 -- Sized vectors: match list patterns against TVec length (n / n-1).
 bindLeftPattern (TVec _ 0) PNil =
   pure TypedAST.PNil
 bindLeftPattern (TVec _ _) PNil =
-  throwTC (FunctionArgumentTypeError "empty list pattern has wrong length for vector type")
+  throwTC (InvalidPatternError "empty list pattern has wrong length for vector type")
 bindLeftPattern (TVec elemTy n) (PCons p ps)
   | n > 0 = do
       p' <- bindLeftPattern elemTy p
       ps' <- bindLeftPattern (TVec elemTy (n - 1)) ps
       pure (TypedAST.PCons p' ps')
   | otherwise =
-      throwTC (FunctionArgumentTypeError "cons pattern has wrong length for vector type")
+      throwTC (InvalidPatternError "cons pattern has wrong length for vector type")
 bindLeftPattern (TVec _ _) _ =
-  throwTC (FunctionArgumentTypeError "expected a list pattern for vector type")
+  throwTC (InvalidPatternError "expected a list pattern for vector type")
 -- Polymorphic vectors: open length (Qubit[]); tail stays polymorphic.
 bindLeftPattern (TPolymorphicVec _) PNil =
   pure TypedAST.PNil
@@ -141,32 +141,32 @@ bindLeftPattern (TPolymorphicVec elemTy) (PCons p ps) = do
   ps' <- bindLeftPattern (TPolymorphicVec elemTy) ps
   pure (TypedAST.PCons p' ps')
 bindLeftPattern (TPolymorphicVec _) _ =
-  throwTC (FunctionArgumentTypeError "expected a list pattern for polymorphic vector type")
+  throwTC (InvalidPatternError "expected a list pattern for polymorphic vector type")
 -- List patterns at non-vector types.
 bindLeftPattern _ (PCons _ _) =
-  throwTC (FunctionArgumentTypeError "list pattern used at non-vector type")
+  throwTC (InvalidPatternError "list pattern used at non-vector type")
 bindLeftPattern _ PNil =
-  throwTC (FunctionArgumentTypeError "list pattern used at non-vector type")
+  throwTC (InvalidPatternError "list pattern used at non-vector type")
 bindLeftPattern (TPrim TNat) (PLitUnresolved n)
   | n >= 0 =
       pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))   -- no live binding
   | otherwise =
-      throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
+      throwTC (InvalidPatternError "Nat literal must be non-negative")
 bindLeftPattern (TPrim TBit) (PLitUnresolved n)
   | n == 0 =
       pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
   | n == 1 =
       pure (TypedAST.PDataType (TypedAST.LitBit (Bit True)))
   | otherwise =
-      throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
+      throwTC (InvalidPatternError "Bit literal must be 0 or 1")
 bindLeftPattern _ (PLitUnresolved _) =
-  throwTC (FunctionArgumentTypeError "literal pattern at incompatible type")
+  throwTC (InvalidPatternError "literal pattern at incompatible type")
 -- Peano successor at Nat: fold closed S … Z into LitNat.
 bindLeftPattern (TPrim TNat) (PApply "S" arg) =
   bindLeftPattern (TPrim TNat) arg >>= succNat
 -- Function application is not allowed in patterns.
 bindLeftPattern _ (PApply _ _) =
-  throwTC (FunctionArgumentTypeError "function application not allowed in patterns")
+  throwTC (InvalidPatternError "function application not allowed in patterns")
 
 -- Check an expression against an expected type (also build TypedAST).
 checkExpr :: TypeExpr -> Expr -> TC TypedAST.Expr
@@ -179,6 +179,8 @@ checkExpr expected (ELet bindings body) = do
   pure (TypedAST.ELetExpr bindings' body')
 -- Case: synth scrutinee, bind each arm pattern, check body at expected type.
 -- Qubit opacity via pattern rules (no forbidQubitMatch); register split on vectors still ok.
+checkExpr _ (ECase _ []) =
+  throwTC EmptyCaseError
 checkExpr expected (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   arms' <- mapM (checkCaseArm scrutTy expected) arms
@@ -214,7 +216,7 @@ synthExpr (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   case arms of
     [] ->
-      throwTC (FunctionArgumentTypeError "case expression has no arms") --TODO: Should be another error here
+      throwTC EmptyCaseError
     ((pat, body) : rest) -> do
       (resultTy, firstArm) <- synthCaseArm scrutTy pat body -- Checks first arm
       restArms <- mapM (checkCaseArm scrutTy resultTy) rest -- Checks arms agains type of first arm
@@ -257,7 +259,7 @@ synthLeftExpr (PTuple es) = do
   pairs <- mapM synthLeftExpr es
   pure (TTuple (map fst pairs), TypedAST.PTuple (map snd pairs))
 synthLeftExpr PNil =
-  throwTC (FunctionArgumentTypeError "cannot synthesize type of empty list without expected type")
+  throwTC (CannotSynthesizeError "empty list without expected type")
 synthLeftExpr (PCons e es) = do
   (elemTy, e') <- synthLeftExpr e
   (ty, es') <- synthConsTail elemTy 1 es
@@ -369,13 +371,13 @@ checkCallResult name mArg = do
   mFun <- lookupFunction name
   case mFun of
     Nothing ->
-      throwTC (FunctionArgumentTypeError ("unknown function: " ++ name))
+      throwTC (UnknownFunctionError name)
     Just funTy ->
       case (funTy, mArg) of
         (TNonReversibleFunctionNoArg out, Nothing) ->
           pure (out, TypedAST.PAppFunctionNoArg name)
         (TNonReversibleFunctionNoArg _, Just _) ->
-          throwTC (FunctionArgumentTypeError ("nullary function applied to an argument: " ++ name))
+          throwTC (FunctionArityError name NoArguments OneArgument)
         (TNonReversibleFunction inp out, Just arg) -> do
           arg' <- checkLeftExpr inp arg
           pure (out, TypedAST.PAppFunction name arg')
@@ -383,9 +385,9 @@ checkCallResult name mArg = do
           arg' <- checkLeftExpr inp arg
           pure (out, TypedAST.PAppFunction name arg')
         (TNonReversibleFunction _ _, Nothing) ->
-          throwTC (FunctionArgumentTypeError ("function missing argument: " ++ name))
+          throwTC (FunctionArityError name OneArgument NoArguments)
         (TReversibleFunction _ _, Nothing) ->
-          throwTC (FunctionArgumentTypeError ("function missing argument: " ++ name))
+          throwTC (FunctionArityError name OneArgument NoArguments)
 
 -----------------
 -- Old code:

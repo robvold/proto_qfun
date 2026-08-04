@@ -31,9 +31,9 @@ tests =
               Right _ -> pure ()
         , testCase "TVec list sugar wrong length is rejected" $
             case typeCheck vec3WrongLengthProgram of
-              Left (FunctionArgumentTypeError msg) ->
+              Left (InvalidPatternError msg) ->
                 assertBool ("unexpected message: " ++ msg) ("wrong length" `isInfixOf` msg || "cons pattern" `isInfixOf` msg)
-              Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
+              Left err -> assertFailure ("expected InvalidPatternError, got: " ++ show err)
               Right _ -> assertFailure "expected type error for wrong-length list pattern"
         ]
     , testGroup
@@ -63,6 +63,11 @@ tests =
                 assertBool ("unexpected message: " ++ msg) ("wrong length" `isInfixOf` msg)
               Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
               Right _ -> assertFailure "expected type error for wrong-length list RHS"
+        , testCase "empty case is rejected" $
+            case typeCheck emptyCaseProgram of
+              Left EmptyCaseError -> pure ()
+              Left err -> assertFailure ("expected EmptyCaseError, got: " ++ show err)
+              Right _ -> assertFailure "expected empty case error"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -178,6 +183,23 @@ vec3RhsWrongLengthProgram =
             [ FunClause
                 { clauseParams = listPattern [PName "q0", PName "q1", PName "q2"]
                 , clauseRhs = listExpr [PName "q0", PName "q1"]
+                }
+            ]
+        }
+    ]
+
+-- f :: Bit
+-- f = case 0 of {}
+emptyCaseProgram :: Program
+emptyCaseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ECase (ELeftExpr (PLitUnresolved 0)) []
                 }
             ]
         }

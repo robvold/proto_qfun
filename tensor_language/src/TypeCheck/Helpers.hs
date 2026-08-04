@@ -53,10 +53,7 @@ requireCompatible expected actual
   | compatibleType expected actual =
       pure ()
   | otherwise =
-      throwTC
-        ( FunctionArgumentTypeError
-            ("type mismatch: expected " ++ show expected ++ ", got " ++ show actual)
-        )
+      throwTC (TypeMismatchError expected actual)
 
 compatibleType :: TypeExpr -> TypeExpr -> Bool
 compatibleType expected actual

@@ -1,5 +1,6 @@
 module TypeCheck.Monad (
   TCState (..),
+  FunctionArity (..),
   TypeError (..),
   TC,
   runTC,
@@ -16,12 +17,48 @@ data TCState = TCState {
     killedVar :: [Identifier] -- killed variables
 }
 
+data FunctionArity
+  = NoArguments
+  | OneArgument
 
 data TypeError 
   = FunctionArgumentTypeError String 
-  | LienarityError String
+  | LinearityError String
   | DuplicateIdentifierError String
-    deriving (Show)
+  | EmptyCaseError
+  | TypeMismatchError TypeExpr TypeExpr
+  | UnknownFunctionError Identifier
+  | FunctionArityError Identifier FunctionArity FunctionArity
+  | CannotSynthesizeError String
+  | InvalidPatternError String
+  | ReversibleCallError Identifier
+
+instance Show TypeError where
+  show (FunctionArgumentTypeError message) =
+    "function argument type error: " ++ message
+  show (LinearityError message) =
+    "linearity error: " ++ message
+  show (DuplicateIdentifierError message) =
+    "duplicate identifier: " ++ message
+  show EmptyCaseError =
+    "case expression has no arms"
+  show (TypeMismatchError expected actual) =
+    "type mismatch: expected " ++ show expected ++ ", got " ++ show actual
+  show (UnknownFunctionError name) =
+    "unknown function: " ++ name
+  show (FunctionArityError name expected actual) =
+    "function " ++ name ++ " expected " ++ showArgumentCount expected
+      ++ ", got " ++ showArgumentCount actual
+  show (CannotSynthesizeError message) =
+    "cannot synthesize type: " ++ message
+  show (InvalidPatternError message) =
+    "invalid pattern: " ++ message
+  show (ReversibleCallError name) =
+    "reversible function cannot call non-reversible function: " ++ name
+
+showArgumentCount :: FunctionArity -> String
+showArgumentCount NoArguments = "no arguments"
+showArgumentCount OneArgument = "1 argument"
 
 type TC a = StateT TCState (Either TypeError) a
 
