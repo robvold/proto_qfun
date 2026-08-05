@@ -1,0 +1,320 @@
+module Main (main) where
+
+import AST
+import Data.List (isInfixOf)
+import Parser (parseTensorLang)
+import System.Directory (listDirectory)
+import System.FilePath ((</>), takeExtension)
+import Test.Tasty (TestTree, defaultMain, testGroup)
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
+import TypeCheck.Monad (ReservedNameKind (..), TypeError (..))
+import TypeChecker (typeCheck)
+import qualified TypedAST as TypedAST
+import Types (Bit (..), Nat (..))
+
+main :: IO ()
+main = defaultMain tests
+
+tests :: TestTree
+tests =
+  testGroup
+    "TypeChecker"
+    [ testGroup
+        "Patterns"
+        [ testCase "TVec list sugar [q0, q1, q2] binds against Qubit[3]" $
+            case typeCheck vec3ListSugarProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "TVec [] binds against Qubit[0]" $
+            case typeCheck vec0NilProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "TVec list sugar wrong length is rejected" $
+            case typeCheck vec3WrongLengthProgram of
+              Left (InvalidPatternError msg) ->
+                assertBool ("unexpected message: " ++ msg) ("wrong length" `isInfixOf` msg || "cons pattern" `isInfixOf` msg)
+              Left err -> assertFailure ("expected InvalidPatternError, got: " ++ show err)
+              Right _ -> assertFailure "expected type error for wrong-length list pattern"
+        ]
+    , testGroup
+        "Checking"
+        [ testCase "Bit literal 0 elaborates to LitBit" $
+            case typeCheck bitLit0Program of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right prog ->
+                case soleClauseRhs prog of
+                  TypedAST.ELeftExpr (TypedAST.PDataType (TypedAST.LitBit (Bit False))) ->
+                    pure ()
+                  other ->
+                    assertFailure ("expected LitBit False, got: " ++ show other)
+        , testCase "qinit 2 elaborates arg as LitNat" $
+            case typeCheck qinit2Program of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right prog ->
+                case soleClauseRhs prog of
+                  TypedAST.ELeftExpr (TypedAST.PAppFunction "qinit" (TypedAST.PDataType (TypedAST.LitNat n)))
+                    | n == Succ (Succ Zero) ->
+                        pure ()
+                  other ->
+                    assertFailure ("expected qinit (LitNat 2), got: " ++ show other)
+        , testCase "TVec RHS wrong length is rejected" $
+            case typeCheck vec3RhsWrongLengthProgram of
+              Left (FunctionArgumentTypeError msg) ->
+                assertBool ("unexpected message: " ++ msg) ("wrong length" `isInfixOf` msg)
+              Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
+              Right _ -> assertFailure "expected type error for wrong-length list RHS"
+        , testCase "empty case is rejected" $
+            case typeCheck emptyCaseProgram of
+              Left EmptyCaseError -> pure ()
+              Left err -> assertFailure ("expected EmptyCaseError, got: " ++ show err)
+              Right _ -> assertFailure "expected empty case error"
+        ]
+    , testGroup
+        "Declaration names"
+        [ testCase "decl named Zero is rejected" $
+            case typeCheck declNamedZeroProgram of
+              Left (ReservedNameError "Zero" ConstructorName) -> pure ()
+              Left err -> assertFailure ("expected ReservedNameError Zero, got: " ++ show err)
+              Right _ -> assertFailure "expected reserved constructor name error"
+        , testCase "decl named Succ is rejected" $
+            case typeCheck declNamedSuccProgram of
+              Left (ReservedNameError "Succ" ConstructorName) -> pure ()
+              Left err -> assertFailure ("expected ReservedNameError Succ, got: " ++ show err)
+              Right _ -> assertFailure "expected reserved constructor name error"
+        , testCase "decl named Z is rejected" $
+            case typeCheck declNamedZProgram of
+              Left (ReservedNameError "Z" BuiltinName) -> pure ()
+              Left err -> assertFailure ("expected ReservedNameError Z, got: " ++ show err)
+              Right _ -> assertFailure "expected reserved builtin name error"
+        , testCase "duplicate declaration is rejected" $
+            case typeCheck duplicateDeclProgram of
+              Left (DuplicateIdentifierError msg) ->
+                assertBool ("unexpected message: " ++ msg) ("duplicate declaration" `isInfixOf` msg)
+              Left err -> assertFailure ("expected DuplicateIdentifierError, got: " ++ show err)
+              Right _ -> assertFailure "expected duplicate declaration error"
+        ]
+    , testCase "example programs typecheck" $
+        mapM_ checkExample . filter ((== ".tl") . takeExtension)
+          =<< listDirectory "example_programs"
+    ]
+
+qubit :: TypeExpr
+qubit = TPrim TQubit
+
+-- | Extract the RHS of the sole clause of a program. Helper function for tests.
+soleClauseRhs :: TypedAST.Program -> TypedAST.Expr
+soleClauseRhs (TypedAST.Program [d]) =
+  case TypedAST.declClauses d of
+    [c] -> TypedAST.clauseRhs c
+    _ -> error ("expected a single clause, got: " ++ show (TypedAST.declClauses d))
+soleClauseRhs p =
+  error ("expected a single-decl program, got: " ++ show p)
+
+-- f :: Qubit[3] <-> Qubit[3]
+-- f [q0, q1, q2] = [q0, q1, q2]
+vec3ListSugarProgram :: Program
+vec3ListSugarProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TVec qubit 3) (TVec qubit 3)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "q0", PName "q1", PName "q2"]
+                , clauseRhs = listExpr [PName "q0", PName "q1", PName "q2"]
+                }
+            ]
+        }
+    ]
+
+-- f :: Qubit[0] <-> Qubit[0]
+-- f [] = []
+vec0NilProgram :: Program
+vec0NilProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TVec qubit 0) (TVec qubit 0)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern []
+                , clauseRhs = ELeftExpr PNil
+                }
+            ]
+        }
+    ]
+
+-- f :: Qubit[3] <-> Qubit[3]
+-- f [q0, q1] = q0
+vec3WrongLengthProgram :: Program
+vec3WrongLengthProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TVec qubit 3) (TVec qubit 3)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "q0", PName "q1"]
+                , clauseRhs = ELeftExpr (PName "q0") -- It will fail here when TC is more complete.
+                }
+            ]
+        }
+    ]
+
+-- const0 :: Bit
+-- const0 = 0
+bitLit0Program :: Program
+bitLit0Program =
+  Program
+    [ Decl
+        { declIdentifier = "const0"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- f :: Qubit[]
+-- f = qinit 2
+qinit2Program :: Program
+qinit2Program =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TPolymorphicVec qubit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PApply "qinit" (PLitUnresolved 2))
+                }
+            ]
+        }
+    ]
+
+-- f :: Qubit[3] <-> Qubit[3]
+-- f [q0, q1, q2] = [q0, q1]
+vec3RhsWrongLengthProgram :: Program
+vec3RhsWrongLengthProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TVec qubit 3) (TVec qubit 3)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "q0", PName "q1", PName "q2"]
+                , clauseRhs = listExpr [PName "q0", PName "q1"]
+                }
+            ]
+        }
+    ]
+
+-- f :: Bit
+-- f = case 0 of {}
+emptyCaseProgram :: Program
+emptyCaseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ECase (ELeftExpr (PLitUnresolved 0)) []
+                }
+            ]
+        }
+    ]
+
+-- Zero :: Bit
+-- Zero = 0
+declNamedZeroProgram :: Program
+declNamedZeroProgram =
+  Program
+    [ Decl
+        { declIdentifier = "Zero"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- Succ :: Bit
+-- Succ = 0
+declNamedSuccProgram :: Program
+declNamedSuccProgram =
+  Program
+    [ Decl
+        { declIdentifier = "Succ"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- Z :: Bit
+-- Z = 0
+declNamedZProgram :: Program
+declNamedZProgram =
+  Program
+    [ Decl
+        { declIdentifier = "Z"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- f :: Bit
+-- f = 0
+-- f = 1
+duplicateDeclProgram :: Program
+duplicateDeclProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    , Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PLitUnresolved 1)
+                }
+            ]
+        }
+    ]
+
+checkExample :: FilePath -> IO ()
+checkExample fname = do
+  let path = "example_programs" </> fname
+  source <- readFile path
+  case parseTensorLang path source of
+    Left err -> assertFailure ("parse " ++ path ++ ": " ++ err)
+    Right prog ->
+      case typeCheck prog of
+        Left err -> assertFailure ("typecheck " ++ path ++ ": " ++ show err)
+        Right _ -> pure ()

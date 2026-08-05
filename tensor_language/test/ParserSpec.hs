@@ -17,6 +17,11 @@ tests =
         case parseTensorLang "example_programs/bell_pair_measure.tl" source of
           Left err -> assertFailure err
           Right prog -> prog @?= bellPairMeasureExpected
+    , testCase "entaglement.tl" $ do
+        source <- readFile "example_programs/entaglement.tl"
+        case parseTensorLang "example_programs/entaglement.tl" source of
+          Left err -> assertFailure err
+          Right prog -> prog @?= entanglementExpected
     ]
 
 bellPairMeasureExpected :: Program
@@ -24,33 +29,69 @@ bellPairMeasureExpected =
   Program
     [ Decl
         { declIdentifier = "main"
-        , declType = TNonReversibleFunctionNoArg (TConstructor "Program")
+        , declType = TNonReversibleFunctionNoArg (TPrim TProgram)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PVar "bellPairMeasure")
+                , clauseRhs = ELeftExpr (PName "bellPairMeasure")
                 }
             ]
         }
     , Decl
         { declIdentifier = "bellPairMeasure"
-        , declType = TNonReversibleFunctionNoArg (TVec (TConstructor "Bit") 2)
+        , declType = TNonReversibleFunctionNoArg (TVec (TPrim TBit) 2)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
                 , clauseRhs =
                     ELet
-                      [ ( PLeftExpr (PCons (PVar "q0") (PCons (PVar "q1") PNil))
-                        , EApp "qinit" (PLit 2)
+                      [ ( PCons (PName "q0") (PCons (PName "q1") PNil)
+                        , ELeftExpr (PApply "qinit" (PLitUnresolved 2))
                         )
-                      , ( PLeftExpr (PVar "q0'")
-                        , EApp "H" (PVar "q0")
+                      , ( PName "q0'"
+                        , ELeftExpr (PApply "H" (PName "q0"))
                         )
-                      , ( PLeftExpr (PVar "q'")
-                        , EApp "CNOT" (PCons (PVar "q0'") (PCons (PVar "q1") PNil))
+                      , ( PName "q'"
+                        , ELeftExpr (PApply "CNOT" (PCons (PName "q0'") (PCons (PName "q1") PNil)))
                         )
                       ]
-                      (EApp "measure" (PVar "q'"))
+                      (ELeftExpr (PApply "measure" (PName "q'")))
+                }
+            ]
+        }
+    ]
+
+entanglementExpected :: Program
+entanglementExpected =
+  Program
+    [ Decl
+        { declIdentifier = "main"
+        , declType = TNonReversibleFunctionNoArg (TPrim TProgram)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs =
+                    ELeftExpr
+                      ( PApply
+                          "createGHZ"
+                          (PApply "qinit" (PLitUnresolved 2))
+                      )
+                }
+            ]
+        }
+    , Decl
+        { declIdentifier = "createGHZ"
+        , declType = TReversibleFunction (TVec (TPrim TQubit) 2) (TVec (TPrim TQubit) 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PCons (PName "q0") (PCons (PName "q1") PNil))
+                , clauseRhs =
+                    ELet
+                      [ ( PName "q0'"
+                        , ELeftExpr (PApply "H" (PName "q0"))
+                        )
+                      ]
+                      (ELeftExpr (PApply "CNOT" (PCons (PName "q0'") (PCons (PName "q1") PNil))))
                 }
             ]
         }
