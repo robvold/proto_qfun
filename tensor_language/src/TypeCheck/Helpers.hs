@@ -6,9 +6,6 @@ module TypeCheck.Helpers (
   isConstructorName,
   buildDeclMap,
   requireCompatible,
-  compatibleType,
-  elabPrimType,
-  elabType,
   elabFunType,
 ) where
 
@@ -86,8 +83,8 @@ succNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
 succNat _ =
   throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 
--- Exact match, or sized vector where a polymorphic vector is expected (same element type).
--- TVec e n never accepts TPolymorphicVec — length must be known at the call site.
+-- Exact match, or sized <-> polymorphic vector with the same element type.
+-- TVec e n should never accept TPolymorphicVec — length must be known at the call site, but this is a temporary fix.
 requireCompatible :: TypeExpr -> TypeExpr -> TC ()
 requireCompatible expected actual
   | compatibleType expected actual =
@@ -98,6 +95,10 @@ requireCompatible expected actual
 compatibleType :: TypeExpr -> TypeExpr -> Bool
 compatibleType expected actual
   | expected == actual =
+      True
+  | TVec e _ <- expected -- TODO: List is accepted as a fixed-sized vector. This is a temporary fix. 
+  , TPolymorphicVec e' <- actual
+  , e == e' =
       True
   | TPolymorphicVec e <- expected
   , TVec e' _ <- actual

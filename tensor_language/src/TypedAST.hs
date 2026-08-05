@@ -1,7 +1,6 @@
 -- | Abstract syntax for the tensor / reversible surface language (see
 -- @example_programs/*.tl@). 
 module TypedAST (
-  Identifier,
   Program (..),
   Decl (..),
   FunClause (..),

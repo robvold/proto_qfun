@@ -1,6 +1,7 @@
 module Main (main) where
 
 import Parser (parseTensorLang)
+import TypeChecker (typeCheck)
 import System.Environment
   ( getArgs,
     getProgName,
@@ -20,12 +21,14 @@ main = do
       else do
         s <- readFile fname
         case parseTensorLang fname s of
-          Left err -> hPutStrLn stderr err
-          Right e -> print e 
+          Left err -> failure err
+          Right prog ->
+            case typeCheck prog of
+              Left err -> failure ("Type error: " ++ show err)
+              Right typed -> print typed
     _ -> do
       prog <- getProgName
       failure $ "Usage: " ++ prog ++ " FILE"
-  pure ()
   where
     failure s = do
       hPutStrLn stderr s

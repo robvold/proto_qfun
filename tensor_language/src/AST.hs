@@ -14,9 +14,7 @@ module AST (
   listExpr,
   listLeftExpr,
   listPattern,
-  tupleExpr,
   tupleLeftExpr,
-  tuplePattern,
 ) where
 
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).
@@ -95,19 +93,9 @@ listExpr = ELeftExpr . listLeftExpr
 tupleLeftExpr :: [LeftExpr] -> LeftExpr
 tupleLeftExpr = PTuple
 
--- | Build a tuple expression from elements ((a, b) desugaring).
-tupleExpr :: [LeftExpr] -> Expr
-tupleExpr = ELeftExpr . tupleLeftExpr
-
 -- | Build a list pattern from elements ([x, y] desugaring).
 listPattern :: [LeftExpr] -> Pattern
 listPattern = PLeftExpr . listLeftExpr
-
--- | Build a tuple pattern from elements ((x, y) desugaring).
-tuplePattern :: [LeftExpr] -> Pattern
-tuplePattern = PLeftExpr . tupleLeftExpr
-
-
 
 -- Maybe add in the future to the language:
 -- Sequenzing and tensoring of functions/operators/gates

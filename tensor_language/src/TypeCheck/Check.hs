@@ -1,9 +1,5 @@
 module TypeCheck.Check (
   checkDecl,
-  builtins,
-  declOutputType,
-  isReversible,
-  lookupFunction,
 ) where
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
@@ -46,11 +42,6 @@ declOutputType :: FunctionTypeExpression -> TypeExpr
 declOutputType (TNonReversibleFunctionNoArg output) = output
 declOutputType (TNonReversibleFunction _ output) = output
 declOutputType (TReversibleFunction _ output) = output
-
--- True for <-> functions; false for -> / nullary non-reversible.
-isReversible :: FunctionTypeExpression -> Bool
-isReversible (TReversibleFunction _ _) = True
-isReversible _ = False
 
 -- Look up a user decl or builtin function signature.
 lookupFunction :: Identifier -> TC (Maybe FunctionTypeExpression)
