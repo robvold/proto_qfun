@@ -5,7 +5,8 @@ module TypeCheck.Check (
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
 import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, isConstructorName)
-import TypeCheck.Monad (TCState (..), FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..), TC, throwTC)
+import TypeCheck.Error (FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..))
+import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..), intToNat)
 import qualified Data.Map as Map
 import Control.Monad.State

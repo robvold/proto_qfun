@@ -4,7 +4,9 @@ import AST (Program (..))
 import qualified TypedAST as TypedAST
 import TypeCheck.Check (checkDecl)
 import TypeCheck.Helpers (buildDeclMap)
-import TypeCheck.Monad (TCState (..), TypeError (..), runTC)
+import TypeCheck.Error (TypeError (..))
+import TypeCheck.LinearityChecker (checkLinearity)
+import TypeCheck.Monad (TCState (..), runTC)
 import Control.Monad.State
 -- RFun type checker:
 
@@ -35,4 +37,6 @@ typeCheck program = runTC $ do
     declMap <- buildDeclMap program
     modify (\s -> s { declerations = declMap })
     -- Check + elab each decl to TypedAST
-    TypedAST.Program <$> mapM checkDecl (programDecls program)
+    program <- TypedAST.Program <$> mapM checkDecl (programDecls program)
+    checkLinearity program
+    pure program

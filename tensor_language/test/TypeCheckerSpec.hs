@@ -7,7 +7,7 @@ import System.Directory (listDirectory)
 import System.FilePath ((</>), takeExtension)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
-import TypeCheck.Monad (ReservedNameKind (..), TypeError (..))
+import TypeCheck.Error (ReservedNameKind (..), TypeError (..))
 import TypeChecker (typeCheck)
 import qualified TypedAST as TypedAST
 import Types (Bit (..), Nat (..))

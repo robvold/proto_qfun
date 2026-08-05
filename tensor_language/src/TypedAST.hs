@@ -13,7 +13,7 @@ module TypedAST (
   DataType (..),
 ) where
 
-import Types (Bit, Nat (..))
+import Types (Bit, Nat)
 
 
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).

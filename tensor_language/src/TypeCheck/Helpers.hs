@@ -11,7 +11,8 @@ module TypeCheck.Helpers (
 
 import AST (Decl (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), PrimType (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Monad (TypeError (..), ReservedNameKind (..), TC, throwTC)
+import TypeCheck.Error (TypeError (..), ReservedNameKind (..))
+import TypeCheck.Monad (TC, throwTC)
 import Types (Nat (..))
 import qualified Data.Map as Map
 import Control.Monad (foldM)
