@@ -93,6 +93,25 @@ tests =
               Left err -> assertFailure ("expected DuplicateIdentifierError, got: " ++ show err)
               Right _ -> assertFailure "expected duplicate declaration error"
         ]
+    , testGroup
+        "Linearity"
+        [ testCase "single use of param is ok" $
+            case typeCheck idQubitProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "unused param is rejected" $
+            case typeCheck unusedQubitProgram of
+              Left (LinearityError msg) ->
+                assertBool ("unexpected message: " ++ msg) ("unused" `isInfixOf` msg)
+              Left err -> assertFailure ("expected LinearityError, got: " ++ show err)
+              Right _ -> assertFailure "expected unused linear variable error"
+        , testCase "double use of param is rejected" $
+            case typeCheck dupQubitProgram of
+              Left (LinearityError msg) ->
+                assertBool ("unexpected message: " ++ msg) ("twice" `isInfixOf` msg)
+              Left err -> assertFailure ("expected LinearityError, got: " ++ show err)
+              Right _ -> assertFailure "expected variable used twice error"
+        ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
           =<< listDirectory "example_programs"
@@ -303,6 +322,57 @@ duplicateDeclProgram =
             [ FunClause
                 { clauseParams = PNoArg
                 , clauseRhs = ELeftExpr (PLitUnresolved 1)
+                }
+            ]
+        }
+    ]
+
+-- idQ :: Qubit <-> Qubit
+-- idQ q = q
+idQubitProgram :: Program
+idQubitProgram =
+  Program
+    [ Decl
+        { declIdentifier = "idQ"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PName "q")
+                }
+            ]
+        }
+    ]
+
+-- dropQ :: Qubit -> Bit
+-- dropQ q = 0
+unusedQubitProgram :: Program
+unusedQubitProgram =
+  Program
+    [ Decl
+        { declIdentifier = "dropQ"
+        , declType = TNonReversibleFunction qubit (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- dupQ :: Qubit -> (Qubit, Qubit)
+-- dupQ q = (q, q)
+dupQubitProgram :: Program
+dupQubitProgram =
+  Program
+    [ Decl
+        { declIdentifier = "dupQ"
+        , declType = TNonReversibleFunction qubit (TTuple [qubit, qubit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PTuple [PName "q", PName "q"])
                 }
             ]
         }

@@ -25,8 +25,8 @@ checkDecl decl = do
 
 checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC TypedAST.FunClause
 checkFunClause inputType outputType clause = do
-  resetLiveState
-  params <- bindPattern inputType (clauseParams clause) -- Here the input is stored in the liveVar map
+  resetVariables
+  params <- bindPattern inputType (clauseParams clause) -- binds params into variables
   rhs <- checkExpr outputType (clauseRhs clause)
   pure
     TypedAST.FunClause
@@ -52,25 +52,25 @@ lookupFunction name = do
     Just ty -> pure (Just ty)
     Nothing -> pure (Map.lookup name builtins)
 
-addLiveVar :: Identifier -> TypeExpr -> TC ()
-addLiveVar name ty = do
-  lives <- gets liveVar
+addVariable :: Identifier -> TypeExpr -> TC ()
+addVariable name ty = do
+  vars <- gets variables
   decls <- gets declerations
-  case (Map.lookup name lives, Map.lookup name decls, Map.lookup name builtins, isConstructorName name) of
-    (Just _, _, _, _) -> throwTC (DuplicateIdentifierError ("variable already live: " ++ name))
+  case (Map.lookup name vars, Map.lookup name decls, Map.lookup name builtins, isConstructorName name) of
+    (Just _, _, _, _) -> throwTC (DuplicateIdentifierError ("variable already bound: " ++ name))
     (_, Just _, _, _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
     (_, _, Just _, _) -> throwTC (DuplicateIdentifierError ("variable name same as builtin function name: " ++ name))
     (_, _, _, True) -> throwTC (ReservedNameError name ConstructorName)
-    (Nothing, Nothing, Nothing, _) -> modify (\s -> s { liveVar = Map.insert name ty (liveVar s) })
+    (Nothing, Nothing, Nothing, _) -> modify (\s -> s { variables = Map.insert name ty (variables s) })
 
--- Resets state. Used after each function clause is checked.
-resetLiveState :: TC ()
-resetLiveState =
-  modify (\s -> s { liveVar = mempty, killedVar = [] })
+-- Resets the typing environment. Used at the start of each function clause.
+resetVariables :: TC ()
+resetVariables =
+  modify (\s -> s { variables = mempty })
 
 
 -- Match clause pattern against the function's input type (Nothing = nullary).
--- Binds liveVar and returns the elaborated TypedAST pattern.
+-- Binds variables and returns the elaborated TypedAST pattern.
 bindPattern :: Maybe TypeExpr -> Pattern -> TC TypedAST.Pattern
 bindPattern Nothing PNoArg =
   pure TypedAST.PNoArg
@@ -98,7 +98,7 @@ bindLeftPattern expectedType (PName name) =
       pure (TypedAST.PDataType dt)
     Nothing -> do
       -- Any type can be bound to a single variable (Qubit, Bit, Nat, tuple, ...).
-      addLiveVar name expectedType
+      addVariable name expectedType
       pure (TypedAST.PVar name)
 -- Tuple: one argument that is a tuple of sub-patterns.
 bindLeftPattern (TTuple tys) (PTuple pats)
@@ -178,16 +178,16 @@ checkExpr expected (ECase scrut arms) = do
   arms' <- mapM (checkCaseArm scrutTy expected) arms
   pure (TypedAST.ECase scrut' arms')
 
--- One case arm: bind pattern vars for the body only, then restore liveVar.
+-- One case arm: bind pattern vars for the body only, then restore variables.
 checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC (TypedAST.LeftExpr, TypedAST.Expr)
 checkCaseArm scrutTy expected (pat, body) = do
-  saved <- gets liveVar
+  saved <- gets variables
   pat' <- bindLeftPattern scrutTy pat
   body' <- checkExpr expected body
-  modify (\s -> s { liveVar = saved })
+  modify (\s -> s { variables = saved })
   pure (pat', body')
 
--- Synth RHS type, bind the let pattern into liveVar, return TypedAST binding.
+-- Synth RHS type, bind the let pattern into variables, return TypedAST binding.
 checkLetBinding :: (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
 checkLetBinding (pat, rhs) = do
   (ty, rhs') <- synthExpr rhs
@@ -216,17 +216,17 @@ synthExpr (ECase scrut arms) = do
 
 synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.LeftExpr, TypedAST.Expr))
 synthCaseArm scrutTy pat body = do
-  saved <- gets liveVar
+  saved <- gets variables
   pat' <- bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
   (ty, body') <- synthExpr body
-  modify (\s -> s { liveVar = saved })
+  modify (\s -> s { variables = saved })
   pure (ty, (pat', body')) -- Returns the type of the (right hand side) of the case arm
 
--- Resolve a bare name as a live variable, nullary data, or nullary function.
+-- Resolve a bare name as a bound variable, nullary data, or nullary function.
 resolveName :: Identifier -> TC (TypeExpr, TypedAST.LeftExpr)
 resolveName name = do
-  lives <- gets liveVar
-  case (Map.lookup name lives, Map.lookup name nullaryData) of
+  vars <- gets variables
+  case (Map.lookup name vars, Map.lookup name nullaryData) of
     (Just ty, _) ->
       pure (ty, TypedAST.PVar name)
     (Nothing, Just (dt, ty)) ->

@@ -12,7 +12,8 @@ import TypeCheck.Error (TypeError)
 
 data TCState = TCState {
     declerations :: Map.Map Identifier FunctionTypeExpression,
-    liveVar :: Map.Map Identifier TypeExpr, -- live variables
+    variables :: Map.Map Identifier TypeExpr, -- variables, with types
+    liveVar :: [Identifier], -- live variables
     killedVar :: [Identifier] -- killed variables
 }
 
@@ -20,7 +21,7 @@ data TCState = TCState {
 type TC a = StateT TCState (Either TypeError) a
 
 runTC :: TC a -> Either TypeError a
-runTC m = evalStateT m (TCState {declerations = mempty, liveVar = mempty, killedVar = []})
+runTC m = evalStateT m (TCState {declerations = mempty, variables = mempty, liveVar = [], killedVar = []})
 
 throwTC :: TypeError -> TC a
 throwTC = lift . Left
