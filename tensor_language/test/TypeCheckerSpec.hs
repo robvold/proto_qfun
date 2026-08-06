@@ -101,15 +101,13 @@ tests =
               Right _ -> pure ()
         , testCase "unused param is rejected" $
             case typeCheck unusedQubitProgram of
-              Left (LinearityError msg) ->
-                assertBool ("unexpected message: " ++ msg) ("unused" `isInfixOf` msg)
-              Left err -> assertFailure ("expected LinearityError, got: " ++ show err)
+              Left (UnusedLinearVariablesError _) -> pure ()
+              Left err -> assertFailure ("expected UnusedLinearVariables, got: " ++ show err)
               Right _ -> assertFailure "expected unused linear variable error"
         , testCase "double use of param is rejected" $
             case typeCheck dupQubitProgram of
-              Left (LinearityError msg) ->
-                assertBool ("unexpected message: " ++ msg) ("twice" `isInfixOf` msg)
-              Left err -> assertFailure ("expected LinearityError, got: " ++ show err)
+              Left (MultipleVariableUseError "q") -> pure ()
+              Left err -> assertFailure ("expected VariableUsedTwice q, got: " ++ show err)
               Right _ -> assertFailure "expected variable used twice error"
         ]
     , testCase "example programs typecheck" $

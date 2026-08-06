@@ -5,6 +5,7 @@ module TypeCheck.Error (
 ) where
 
 import AST (Identifier, TypeExpr)
+import Data.List (intercalate)
 
 data FunctionArity
   = NoArguments
@@ -17,7 +18,12 @@ data ReservedNameKind
 
 data TypeError 
   = FunctionArgumentTypeError String 
-  | LinearityError String
+  | MultipleVariableUseError Identifier
+  | UnusedLinearVariablesError [Identifier]
+  | VariableAlreadyLiveError Identifier
+  | VariableNotLiveError Identifier
+  | FunctionApplicationInPatternError Identifier
+  | LinearityError String -- general linearity fallback
   | DuplicateIdentifierError String
   | EmptyCaseError
   | TypeMismatchError TypeExpr TypeExpr
@@ -31,6 +37,16 @@ data TypeError
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
     "function argument type error: " ++ message
+  show (MultipleVariableUseError name) =
+    "linearity error: variable used twice: " ++ name
+  show (UnusedLinearVariablesError names) =
+    "linearity error: unused linear variable(s): " ++ intercalate ", " names
+  show (VariableAlreadyLiveError name) =
+    "linearity error: variable already live: " ++ name
+  show (VariableNotLiveError name) =
+    "linearity error: variable not live: " ++ name
+  show (FunctionApplicationInPatternError name) =
+    "linearity error: function application not allowed in pattern: " ++ name
   show (LinearityError message) =
     "linearity error: " ++ message
   show (DuplicateIdentifierError message) =

@@ -8,7 +8,6 @@ import TypeCheck.Error (TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Control.Monad (when, unless)
 import Control.Monad.State (gets, modify)
-import Data.List (intercalate)
 
 -- Walk TypedAST after check/elab; all binders are linear.
 checkLinearity :: T.Program -> TC ()
@@ -34,7 +33,7 @@ addLive :: Identifier -> TC ()
 addLive name = do
   lives <- gets liveVar
   when (name `elem` lives) $
-    throwTC (LinearityError ("variable already live: " ++ name))
+    throwTC (VariableAlreadyLiveError name)
   modify $ \s ->
     s
       { liveVar = name : liveVar s
@@ -46,7 +45,7 @@ useVar name = do
   lives <- gets liveVar
   killed <- gets killedVar
   if name `elem` killed
-    then throwTC (LinearityError ("variable used twice: " ++ name))
+    then throwTC (MultipleVariableUseError name)
     else
       if name `elem` lives
         then
@@ -56,15 +55,13 @@ useVar name = do
               , killedVar = name : killedVar s
               }
         else
-          throwTC (LinearityError ("variable not live: " ++ name))
+          throwTC (VariableNotLiveError name)
 
 assertNoUnused :: TC ()
 assertNoUnused = do
   lives <- gets liveVar
   unless (null lives) $
-    throwTC $
-      LinearityError $
-        "unused linear variable(s): " ++ intercalate ", " lives
+    throwTC (UnusedLinearVariablesError lives)
 
 --------------------------------------------------------------------------------
 -- Bind patterns (names only)
@@ -80,7 +77,10 @@ bindLeft (T.PCons h t) = bindLeft h >> bindLeft t
 bindLeft T.PNil = pure ()
 bindLeft (T.PTuple es) = mapM_ bindLeft es
 bindLeft (T.PDataType _) = pure ()
-bindLeft _ = throwTC (LinearityError "function application in pattern")
+bindLeft (T.PAppFunction name _) =
+  throwTC (FunctionApplicationInPatternError name)
+bindLeft (T.PAppFunctionNoArg name) =
+  throwTC (FunctionApplicationInPatternError name)
 
 
 --------------------------------------------------------------------------------

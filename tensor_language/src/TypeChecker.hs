@@ -37,6 +37,6 @@ typeCheck program = runTC $ do
     declMap <- buildDeclMap program
     modify (\s -> s { declerations = declMap })
     -- Check + elab each decl to TypedAST
-    program <- TypedAST.Program <$> mapM checkDecl (programDecls program)
-    checkLinearity program
-    pure program
+    prog <- TypedAST.Program <$> mapM checkDecl (programDecls program)
+    checkLinearity prog
+    pure prog
