@@ -108,7 +108,6 @@ compatibleType expected actual
   | otherwise =
       False
 
-
 -- Map surface prim types to TypedAST prim types.
 elabPrimType :: PrimType -> TypedAST.PrimType
 elabPrimType TProgram = TypedAST.TProgram

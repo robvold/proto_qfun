@@ -11,6 +11,7 @@ module TypedAST (
   Expr (..),
   Pattern (..),
   DataType (..),
+  Identifier,
 ) where
 
 import Types (Bit, Nat)

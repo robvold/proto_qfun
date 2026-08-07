@@ -2,10 +2,12 @@ module TypeCheck.LinearityChecker (
   checkLinearity,
 ) where
 
-import AST (Identifier)
 import qualified TypedAST as T
+import AST (FunctionTypeExpression (..))
 import TypeCheck.Error (TypeError (..))
+import TypeCheck.Helpers (builtins)
 import TypeCheck.Monad (TCState (..), TC, throwTC)
+import qualified Data.Map as Map
 import Control.Monad (when, unless)
 import Control.Monad.State (gets, modify)
 
@@ -15,8 +17,14 @@ checkLinearity (T.Program decls) =
   mapM_ checkDeclLin decls
 
 checkDeclLin :: T.Decl -> TC ()
-checkDeclLin decl =
+checkDeclLin decl = do
+  modify (\s -> s { inReversibleContext = isReversible (T.declType decl) })
+  checkReversibleCardinality (T.declType decl)
   mapM_ checkClauseLin (T.declClauses decl)
+  where 
+    isReversible (T.TReversibleFunction _ _) = True
+    isReversible _ = False
+
 
 checkClauseLin :: T.FunClause -> TC ()
 checkClauseLin clause = do
@@ -29,7 +37,7 @@ resetLiveState :: TC ()
 resetLiveState =
   modify (\s -> s { liveVar = [], killedVar = [] })
 
-addLive :: Identifier -> TC ()
+addLive :: T.Identifier -> TC ()
 addLive name = do
   lives <- gets liveVar
   when (name `elem` lives) $
@@ -40,7 +48,7 @@ addLive name = do
       , killedVar = filter (/= name) (killedVar s)
       }
 
-useVar :: Identifier -> TC ()
+useVar :: T.Identifier -> TC ()
 useVar name = do
   lives <- gets liveVar
   killed <- gets killedVar
@@ -62,6 +70,27 @@ assertNoUnused = do
   lives <- gets liveVar
   unless (null lives) $
     throwTC (UnusedLinearVariablesError lives)
+
+-- True if name is a known non-reversible function (user decl or builtin).
+isNonReversibleFunction :: T.Identifier -> TC Bool
+isNonReversibleFunction name = do
+  decls <- gets declerations
+  pure $ case Map.lookup name decls `orElse` Map.lookup name builtins of
+    Just (TReversibleFunction _ _) -> False
+    Just _ -> True
+    Nothing -> False
+  where
+    orElse (Just x) _ = Just x
+    orElse Nothing y = y
+
+-- In a <-> body, reject calls to non-reversible functions.
+checkCall :: T.Identifier -> TC ()
+checkCall name = do
+  rev <- gets inReversibleContext
+  when rev $ do
+    nonRev <- isNonReversibleFunction name
+    when nonRev $
+      throwTC (ReversibleCallError name)
 
 --------------------------------------------------------------------------------
 -- Bind patterns (names only)
@@ -93,7 +122,7 @@ checkExpr (T.ELeftExpr le) =
 checkExpr (T.ELetExpr bindings body) = do
   mapM_ checkLetBinding bindings
   checkExpr body
-checkExpr (T.ECase scrut arms) = do -- TODO: Extra check this code.  
+checkExpr (T.ECase scrut arms) = do -- TODO: Extra check this code.
   checkExpr scrut
   liveAfter <- gets liveVar
   killedAfter <- gets killedVar
@@ -110,7 +139,7 @@ checkLetBinding (pat, rhs) = do
   checkExpr rhs
   bindPattern pat
 
-checkCaseArm :: [Identifier] -> [Identifier] -> (T.LeftExpr, T.Expr) -> TC ()
+checkCaseArm :: [T.Identifier] -> [T.Identifier] -> (T.LeftExpr, T.Expr) -> TC ()
 checkCaseArm liveAfter killedAfter (pat, body) = do
   modify $ \s -> s { liveVar = liveAfter, killedVar = killedAfter }
   bindLeft pat
@@ -123,8 +152,58 @@ checkLeft (T.PCons h t) = checkLeft h >> checkLeft t
 checkLeft T.PNil = pure ()
 checkLeft (T.PTuple es) = mapM_ checkLeft es
 checkLeft (T.PDataType _) = pure ()
-checkLeft (T.PAppFunction _ arg) = checkLeft arg
-checkLeft (T.PAppFunctionNoArg _) = pure ()
+checkLeft (T.PAppFunction name arg) = do
+  checkCall name
+  checkLeft arg
+checkLeft (T.PAppFunctionNoArg name) =
+  checkCall name
+
+--------------------------------------------------------------------------------
+-- Cardinality / same space size (for <-> discipline)
+--------------------------------------------------------------------------------
+
+-- <-> signatures: input and output must span the same space size.
+checkReversibleCardinality :: T.FunctionTypeExpression -> TC ()
+checkReversibleCardinality (T.TReversibleFunction inp out) =
+  unless (sameSpaceSize inp out) $
+    throwTC $
+      LinearityError $
+        "reversible function input/output must span the same space size: "
+          ++ show inp
+          ++ " vs "
+          ++ show out
+checkReversibleCardinality _ = pure ()
+
+-- | Finite inhabitant count when known.
+-- Bit/Qubit = 2; Nat/Program unknown; TVec t n = |t|^n; tuples = product; poly-vec unknown.
+cardinality :: T.TypeExpr -> Maybe Integer
+cardinality (T.TPrim T.TBit) = Just 2
+cardinality (T.TPrim T.TQubit) = Just 2 -- TODO: What should it be here? 
+cardinality (T.TPrim T.TNat) = Nothing -- TODO: Find a solution for this. 
+cardinality (T.TPrim T.TProgram) = Nothing
+cardinality (T.TVec t n)
+  | n < 0 = Nothing
+  | otherwise = fmap (^ n) (cardinality t)
+cardinality (T.TPolymorphicVec _) = Nothing -- TODO: Find a solution for this. 
+cardinality (T.TTuple ts) = product <$> traverse cardinality ts
+
+-- | True when both types span the same finite space, or both are open
+-- poly-vectors whose element types have the same (known) cardinality.
+sameSpaceSize :: T.TypeExpr -> T.TypeExpr -> Bool
+sameSpaceSize a b =
+  case (cardinality a, cardinality b) of
+    (Just n, Just m) -> n == m
+    _ -> sameOpenPolySpace a b
+
+sameOpenPolySpace :: T.TypeExpr -> T.TypeExpr -> Bool -- TODO: Maybe just fail it instead as you don't know the length.
+sameOpenPolySpace (T.TPolymorphicVec e1) (T.TPolymorphicVec e2) =
+  case (cardinality e1, cardinality e2) of
+    (Just c1, Just c2) -> c1 == c2
+    _ -> False
+sameOpenPolySpace _ _ = False
 
 -- TODO: Tenk på senere
 -- Kan man duplisere klassisk data?
+   -- Sier nei nå, ser hvordan det påvirker på underligende representasjon, final compile target.
+-- Må lengde alltid perserveres? Men da får man problem med rekursive kall?
+   -- Eller skal man bare perservere lengden på rev-funcs?
