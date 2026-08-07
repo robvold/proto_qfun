@@ -178,12 +178,7 @@ checkLeft (T.PAppFunctionNoArg name) =
 checkReversibleCardinality :: T.FunctionTypeExpression -> TC ()
 checkReversibleCardinality (T.TReversibleFunction inp out) =
   unless (sameSpaceSize inp out) $
-    throwTC $
-      LinearityError $
-        "reversible function input/output must span the same space size: "
-          ++ show inp
-          ++ " vs "
-          ++ show out
+    throwTC (ReversibleCardinalityError (show inp) (show out))
 checkReversibleCardinality _ = pure ()
 
 -- | Finite inhabitant count when known.

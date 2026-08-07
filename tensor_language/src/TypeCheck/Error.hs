@@ -33,6 +33,7 @@ data TypeError
   | InvalidPatternError String
   | ReversibleCallError Identifier
   | ShouldBeReversibleError Identifier
+  | ReversibleCardinalityError String String
   | ReservedNameError Identifier ReservedNameKind
 
 instance Show TypeError where
@@ -69,6 +70,11 @@ instance Show TypeError where
     "reversible function cannot call non-reversible function: " ++ name
   show (ShouldBeReversibleError name) =
     "function " ++ name ++ " only uses reversible operations; declare it with <-> instead of ->"
+  show (ReversibleCardinalityError inp out) =
+    "reversible function input/output must span the same space size: "
+      ++ inp
+      ++ " vs "
+      ++ out
   show (ReservedNameError name ConstructorName) =
     "declaration name conflicts with constructor: " ++ name
   show (ReservedNameError name BuiltinName) =

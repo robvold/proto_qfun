@@ -123,6 +123,15 @@ tests =
               Left (ShouldBeReversibleError "waste") -> pure ()
               Left err -> assertFailure ("expected ShouldBeReversibleError waste, got: " ++ show err)
               Right _ -> assertFailure "expected should-be-reversible error"
+        , testCase "Bit[2] <-> Bit[2] has matching cardinality" $
+            case typeCheck bit2ReversibleOkProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "Bit[2] <-> Bit[3] has mismatched cardinality" $
+            case typeCheck bit2ReversibleBadProgram of
+              Left (ReversibleCardinalityError _ _) -> pure ()
+              Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
+              Right _ -> assertFailure "expected reversible cardinality error"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -419,6 +428,40 @@ shouldBeReversibleProgram =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "q")
                 , clauseRhs = ELeftExpr (PApply "H" (PName "q"))
+                }
+            ]
+        }
+    ]
+
+-- idBits :: Bit[2] <-> Bit[2]
+-- idBits [b0, b1] = [b0, b1]
+bit2ReversibleOkProgram :: Program
+bit2ReversibleOkProgram =
+  Program
+    [ Decl
+        { declIdentifier = "idBits"
+        , declType = TReversibleFunction (TVec (TPrim TBit) 2) (TVec (TPrim TBit) 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "b0", PName "b1"]
+                , clauseRhs = listExpr [PName "b0", PName "b1"]
+                }
+            ]
+        }
+    ]
+
+-- bad :: Bit[2] <-> Bit[3]
+-- bad [b0, b1] = [b0, b1, 0]
+bit2ReversibleBadProgram :: Program
+bit2ReversibleBadProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction (TVec (TPrim TBit) 2) (TVec (TPrim TBit) 3)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "b0", PName "b1"]
+                , clauseRhs = listExpr [PName "b0", PName "b1", PLitUnresolved 0]
                 }
             ]
         }
