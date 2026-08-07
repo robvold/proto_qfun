@@ -32,6 +32,7 @@ data TypeError
   | CannotSynthesizeError String
   | InvalidPatternError String
   | ReversibleCallError Identifier
+  | ShouldBeReversibleError Identifier
   | ReservedNameError Identifier ReservedNameKind
 
 instance Show TypeError where
@@ -66,6 +67,8 @@ instance Show TypeError where
     "invalid pattern: " ++ message
   show (ReversibleCallError name) =
     "reversible function cannot call non-reversible function: " ++ name
+  show (ShouldBeReversibleError name) =
+    "function " ++ name ++ " only uses reversible operations; declare it with <-> instead of ->"
   show (ReservedNameError name ConstructorName) =
     "declaration name conflicts with constructor: " ++ name
   show (ReservedNameError name BuiltinName) =

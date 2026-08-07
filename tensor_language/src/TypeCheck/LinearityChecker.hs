@@ -18,10 +18,21 @@ checkLinearity (T.Program decls) =
 
 checkDeclLin :: T.Decl -> TC ()
 checkDeclLin decl = do
-  modify (\s -> s { inReversibleContext = isReversible (T.declType decl) })
+  let rev = isReversible (T.declType decl)
+  modify $ \s -> s {inReversibleContext = rev}
   checkReversibleCardinality (T.declType decl)
   mapM_ checkClauseLin (T.declClauses decl)
-  where 
+  -- -> with an argument: body must use some non-reversible op (else it should be <->).
+  -- Nullary -> cannot be <-> in the type language, so skip.
+  unless rev $
+    case T.declType decl of
+      T.TNonReversibleFunctionNoArg _ ->
+        pure ()
+      _ -> do
+        used <- gets usedNonReversible
+        unless used $
+          throwTC (ShouldBeReversibleError (T.declIdentifier decl))
+  where
     isReversible (T.TReversibleFunction _ _) = True
     isReversible _ = False
 
@@ -83,14 +94,15 @@ isNonReversibleFunction name = do
     orElse (Just x) _ = Just x
     orElse Nothing y = y
 
--- In a <-> body, reject calls to non-reversible functions.
+-- In a <-> body, reject non-reversible callees.
+-- In a -> body, record that a non-reversible callee was used (for should-be-<-> check).
 checkCall :: T.Identifier -> TC ()
 checkCall name = do
   rev <- gets inReversibleContext
-  when rev $ do
-    nonRev <- isNonReversibleFunction name
-    when nonRev $
-      throwTC (ReversibleCallError name)
+  nonRev <- isNonReversibleFunction name
+  if rev
+    then when nonRev $ throwTC (ReversibleCallError name)
+    else when nonRev $ modify (\s -> s { usedNonReversible = True })
 
 --------------------------------------------------------------------------------
 -- Bind patterns (names only)

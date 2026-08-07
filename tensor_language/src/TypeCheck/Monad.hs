@@ -15,7 +15,8 @@ data TCState = TCState {
     variables :: Map.Map Identifier TypeExpr, -- variables, with types
     liveVar :: [Identifier], -- live variables
     killedVar :: [Identifier], -- killed variables
-    inReversibleContext :: Bool -- True while checking a <-> function body
+    inReversibleContext :: Bool, -- True while checking a <-> function body
+    usedNonReversible :: Bool -- True if a -> body called a non-reversible function
 }
 
 
@@ -27,7 +28,8 @@ runTC m = evalStateT m (TCState {
     variables = mempty,
     liveVar = [],
     killedVar = [],
-    inReversibleContext = False
+    inReversibleContext = False,
+    usedNonReversible = False
   })
 
 throwTC :: TypeError -> TC a

@@ -109,15 +109,20 @@ tests =
               Left (MultipleVariableUseError "q") -> pure ()
               Left err -> assertFailure ("expected VariableUsedTwice q, got: " ++ show err)
               Right _ -> assertFailure "expected variable used twice error"
-        , testCase "reversible body cannot call non-reversible function" $
-            case typeCheck reversibleCallsNonRevProgram of
-              Left (ReversibleCallError "waste") -> pure ()
-              Left err -> assertFailure ("expected ReversibleCallError waste, got: " ++ show err)
+        , testCase "reversible body cannot call measure" $
+            case typeCheck reversibleCallsMeasureProgram of
+              Left (ReversibleCallError "measure") -> pure ()
+              Left err -> assertFailure ("expected ReversibleCallError measure, got: " ++ show err)
               Right _ -> assertFailure "expected reversible call error"
         , testCase "non-reversible body may call qinit" $
             case typeCheck qinit2Program of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
+        , testCase "-> body with only reversible ops should be <->" $
+            case typeCheck shouldBeReversibleProgram of
+              Left (ShouldBeReversibleError "waste") -> pure ()
+              Left err -> assertFailure ("expected ShouldBeReversibleError waste, got: " ++ show err)
+              Right _ -> assertFailure "expected should-be-reversible error"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -385,31 +390,35 @@ dupQubitProgram =
         }
     ]
 
+-- bad :: Qubit[2] <-> Bit[2]
+-- bad qs = measure qs
+reversibleCallsMeasureProgram :: Program
+reversibleCallsMeasureProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction (TVec qubit 2) (TVec (TPrim TBit) 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "qs")
+                , clauseRhs = ELeftExpr (PApply "measure" (PName "qs"))
+                }
+            ]
+        }
+    ]
+
 -- waste :: Qubit -> Qubit
 -- waste q = H q
--- bad :: Qubit <-> Qubit
--- bad q = waste q
--- Ban is about the callee's -> vs <->, not whether the math looks bijective.
-reversibleCallsNonRevProgram :: Program 
-reversibleCallsNonRevProgram =
+shouldBeReversibleProgram :: Program
+shouldBeReversibleProgram =
   Program
     [ Decl
         { declIdentifier = "waste"
-        , declType = TNonReversibleFunction qubit qubit --TODO: Make the typechecker fail here as this is a reversible function typed as a non-reversible function.
+        , declType = TNonReversibleFunction qubit qubit
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "q")
                 , clauseRhs = ELeftExpr (PApply "H" (PName "q"))
-                }
-            ]
-        }
-    , Decl
-        { declIdentifier = "bad"
-        , declType = TReversibleFunction qubit qubit
-        , declClauses =
-            [ FunClause
-                { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PApply "waste" (PName "q"))
                 }
             ]
         }
