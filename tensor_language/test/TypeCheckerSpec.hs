@@ -7,7 +7,7 @@ import System.Directory (listDirectory)
 import System.FilePath ((</>), takeExtension)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
-import TypeCheck.Monad (ReservedNameKind (..), TypeError (..))
+import TypeCheck.Error (ReservedNameKind (..), TypeError (..))
 import TypeChecker (typeCheck)
 import qualified TypedAST as TypedAST
 import Types (Bit (..), Nat (..))
@@ -92,6 +92,46 @@ tests =
                 assertBool ("unexpected message: " ++ msg) ("duplicate declaration" `isInfixOf` msg)
               Left err -> assertFailure ("expected DuplicateIdentifierError, got: " ++ show err)
               Right _ -> assertFailure "expected duplicate declaration error"
+        ]
+    , testGroup
+        "Linearity"
+        [ testCase "single use of param is ok" $
+            case typeCheck idQubitProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "unused param is rejected" $
+            case typeCheck unusedQubitProgram of
+              Left (UnusedLinearVariablesError _) -> pure ()
+              Left err -> assertFailure ("expected UnusedLinearVariables, got: " ++ show err)
+              Right _ -> assertFailure "expected unused linear variable error"
+        , testCase "double use of param is rejected" $
+            case typeCheck dupQubitProgram of
+              Left (MultipleVariableUseError "q") -> pure ()
+              Left err -> assertFailure ("expected VariableUsedTwice q, got: " ++ show err)
+              Right _ -> assertFailure "expected variable used twice error"
+        , testCase "reversible body cannot call measure" $
+            case typeCheck reversibleCallsMeasureProgram of
+              Left (ReversibleCallError "measure") -> pure ()
+              Left err -> assertFailure ("expected ReversibleCallError measure, got: " ++ show err)
+              Right _ -> assertFailure "expected reversible call error"
+        , testCase "non-reversible body may call qinit" $
+            case typeCheck qinit2Program of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "-> body with only reversible ops should be <->" $
+            case typeCheck shouldBeReversibleProgram of
+              Left (ShouldBeReversibleError "waste") -> pure ()
+              Left err -> assertFailure ("expected ShouldBeReversibleError waste, got: " ++ show err)
+              Right _ -> assertFailure "expected should-be-reversible error"
+        , testCase "Bit[2] <-> Bit[2] has matching cardinality" $
+            case typeCheck bit2ReversibleOkProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "Bit[2] <-> Bit[3] has mismatched cardinality" $
+            case typeCheck bit2ReversibleBadProgram of
+              Left (ReversibleCardinalityError _ _) -> pure ()
+              Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
+              Right _ -> assertFailure "expected reversible cardinality error"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -303,6 +343,125 @@ duplicateDeclProgram =
             [ FunClause
                 { clauseParams = PNoArg
                 , clauseRhs = ELeftExpr (PLitUnresolved 1)
+                }
+            ]
+        }
+    ]
+
+-- idQ :: Qubit <-> Qubit
+-- idQ q = q
+idQubitProgram :: Program
+idQubitProgram =
+  Program
+    [ Decl
+        { declIdentifier = "idQ"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PName "q")
+                }
+            ]
+        }
+    ]
+
+-- dropQ :: Qubit -> Bit
+-- dropQ q = 0
+unusedQubitProgram :: Program
+unusedQubitProgram =
+  Program
+    [ Decl
+        { declIdentifier = "dropQ"
+        , declType = TNonReversibleFunction qubit (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- dupQ :: Qubit -> (Qubit, Qubit)
+-- dupQ q = (q, q)
+dupQubitProgram :: Program
+dupQubitProgram =
+  Program
+    [ Decl
+        { declIdentifier = "dupQ"
+        , declType = TNonReversibleFunction qubit (TTuple [qubit, qubit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PTuple [PName "q", PName "q"])
+                }
+            ]
+        }
+    ]
+
+-- bad :: Qubit[2] <-> Bit[2]
+-- bad qs = measure qs
+reversibleCallsMeasureProgram :: Program
+reversibleCallsMeasureProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction (TVec qubit 2) (TVec (TPrim TBit) 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "qs")
+                , clauseRhs = ELeftExpr (PApply "measure" (PName "qs"))
+                }
+            ]
+        }
+    ]
+
+-- waste :: Qubit -> Qubit
+-- waste q = H q
+shouldBeReversibleProgram :: Program
+shouldBeReversibleProgram =
+  Program
+    [ Decl
+        { declIdentifier = "waste"
+        , declType = TNonReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PApply "H" (PName "q"))
+                }
+            ]
+        }
+    ]
+
+-- idBits :: Bit[2] <-> Bit[2]
+-- idBits [b0, b1] = [b0, b1]
+bit2ReversibleOkProgram :: Program
+bit2ReversibleOkProgram =
+  Program
+    [ Decl
+        { declIdentifier = "idBits"
+        , declType = TReversibleFunction (TVec (TPrim TBit) 2) (TVec (TPrim TBit) 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "b0", PName "b1"]
+                , clauseRhs = listExpr [PName "b0", PName "b1"]
+                }
+            ]
+        }
+    ]
+
+-- bad :: Bit[2] <-> Bit[3]
+-- bad [b0, b1] = [b0, b1, 0]
+bit2ReversibleBadProgram :: Program
+bit2ReversibleBadProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction (TVec (TPrim TBit) 2) (TVec (TPrim TBit) 3)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "b0", PName "b1"]
+                , clauseRhs = listExpr [PName "b0", PName "b1", PLitUnresolved 0]
                 }
             ]
         }

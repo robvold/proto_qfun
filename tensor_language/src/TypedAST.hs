@@ -11,9 +11,10 @@ module TypedAST (
   Expr (..),
   Pattern (..),
   DataType (..),
+  Identifier,
 ) where
 
-import Types (Bit, Nat (..))
+import Types (Bit, Nat)
 
 
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).
