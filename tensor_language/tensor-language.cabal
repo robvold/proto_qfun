@@ -72,6 +72,7 @@ library
     build-depends:
         base ^>=4.22.0.0,
         containers >=0.6,
+        hqp:core,
         megaparsec >=9.7,
         mtl >=2.3,
         parser-combinators >=1.3
@@ -87,6 +88,7 @@ executable tensor-language
     build-depends:
         base ^>=4.22.0.0,
         directory,
+        hqp:core,
         tensor-language
 
     default-language: GHC2024

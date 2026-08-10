@@ -1,0 +1,13 @@
+packages: .
+
+-- HQP from https://github.com/diku-dk/atpl25-pub (package under HQPlayground/).
+-- Upstream packaging is incomplete for cabal consumers: missing LICENSE/CHANGELOG/
+-- TestQFT.hs, and library `core` is private. post-checkout patches that so we can
+-- depend on hqp:core. Revisit if upstream fixes the package.
+source-repository-package
+  type: git
+  location: https://github.com/diku-dk/atpl25-pub.git
+  tag: f0c073983d4a9c8717ca7a81c7569a2f88c060d9
+  subdir: HQPlayground
+  -- Path is relative to the cloned repo under dist-newstyle/src/<hash>/
+  post-checkout-command: sh ../../../scripts/patch-hqp-checkout.sh
