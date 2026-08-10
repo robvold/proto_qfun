@@ -7,7 +7,7 @@ cabal run tensor-language -- example_programs/entaglement.tl
 ```
 Running script to test all example programs:
 ``` shell
-./run_example_programs.sh
+./scripts/run_example_programs.sh
 ```
 Running tests:
 ``` shell

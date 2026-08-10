@@ -1,14 +1,16 @@
 module Main (main) where
 
+import Compiler (compile)
+import HQP.PrettyPrint (showProgram)
 import Parser (parseTensorLang)
-import TypeChecker (typeCheck)
+import System.Directory (doesFileExist)
 import System.Environment
   ( getArgs,
     getProgName,
   )
-import System.Directory (doesFileExist)
 import System.Exit (ExitCode (..), exitWith)
 import System.IO (hPutStrLn, stderr)
+import TypeChecker (typeCheck)
 
 main :: IO ()
 main = do
@@ -25,7 +27,14 @@ main = do
           Right prog ->
             case typeCheck prog of
               Left err -> failure ("Type error: " ++ show err)
-              Right typed -> print typed
+              Right typed ->
+                case compile typed of
+                  Left err -> failure ("Compile error: " ++ show err)
+                  Right hqp ->
+                    putStrLn $
+                      case showProgram hqp of
+                        "" -> "-- empty HQP program"
+                        shown -> shown
     _ -> do
       prog <- getProgName
       failure $ "Usage: " ++ prog ++ " FILE"

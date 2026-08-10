@@ -59,6 +59,7 @@ library
 
     exposed-modules:
       AST
+      Compiler
       Parser
       Types
       TypedAST
