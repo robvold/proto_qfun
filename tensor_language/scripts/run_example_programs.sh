@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
 shopt -s nullglob
-files=(example_programs/*.tl)
+files=(../example_programs/*.tl)
 
 if ((${#files[@]} == 0)); then
   echo "No .tl files found in example_programs/" >&2
