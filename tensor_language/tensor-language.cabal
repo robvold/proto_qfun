@@ -63,7 +63,6 @@ library
       Compile.Error
       Compile.Monad
       Compile.Helpers
-      Compile.Inline
       Compile.Lower
       Parser
       Types

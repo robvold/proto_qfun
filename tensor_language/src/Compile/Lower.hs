@@ -64,8 +64,9 @@ compileLeft decls lExpr = case lExpr of
     wireChunks <- traverse (expectWires "tuple element") parts
     pure $ VWires (concat wireChunks)
   T.PAppFunctionNoArg name ->
-    -- Should have been inlined; allow builtins with no args later if any.
-    unsupported $ "nullary call not inlined: " ++ name
+    case Map.lookup name decls of
+      Just d -> callNullary decls d
+      Nothing -> unsupported $ "unknown nullary function: " ++ name
   T.PAppFunction name arg -> compileApp decls name arg
 
 compileApp :: DeclMap -> T.Identifier -> T.LeftExpr -> Comp Value
@@ -109,10 +110,10 @@ compileApp decls name arg = case name of
     ws <- expectWires "measure" =<< compileLeft decls arg
     when (null ws) $ unsupported "measure of empty register"
     measureWires ws
-  identifier ->
-    case Map.lookup identifier decls of
+  userDefinedFunc ->
+    case Map.lookup userDefinedFunc decls of
       Just d -> callUserFunction decls d arg
-      Nothing -> unsupported $ "unknown function: " ++ name
+      Nothing -> unsupported $ "unknown function: " ++ userDefinedFunc
   where
     gate1q g a = do
       ws <- expectWires name =<< compileLeft decls a
@@ -123,18 +124,37 @@ compileApp decls name arg = case name of
           pure $ VWires [w]
         _ -> unsupported $ name ++ " expects a single qubit"
 
+-- | Run a computation with an empty local env; restore the outer env afterward.
+-- Pending gates and emitted steps are kept.
+withFreshEnv :: Comp a -> Comp a
+withFreshEnv m = do
+  env0 <- gets csEnv
+  modify $ \s -> s {csEnv = Map.empty}
+  result <- m
+  modify $ \s -> s {csEnv = env0}
+  pure result
+
+-- | Nullary user call: lower the clause RHS under a fresh env.
+callNullary :: DeclMap -> T.Decl -> Comp Value
+callNullary decls decl = case T.declClauses decl of
+  [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
+    withFreshEnv $ compileExpr decls rhs
+  [T.FunClause {T.clauseParams = T.PLeftExpr {}}] ->
+    unsupported $
+      "function with arguments called with no arguments: " ++ T.declIdentifier decl
+  _ ->
+    unsupported $
+      "cannot call multi-clause or empty function: " ++ T.declIdentifier decl
+
 -- | Evaluate @arg@, bind the single clause’s parameter pattern, lower the body.
 -- Local binders are scoped: outer @csEnv@ is restored afterward (steps/gates stay).
 callUserFunction :: DeclMap -> T.Decl -> T.LeftExpr -> Comp Value
 callUserFunction decls decl arg = case T.declClauses decl of
   [T.FunClause {T.clauseParams = T.PLeftExpr pat, T.clauseRhs = rhs}] -> do
     argVal <- compileLeft decls arg
-    env0 <- gets csEnv
-    modify $ \s -> s {csEnv = Map.empty}
-    bindLeft pat argVal
-    result <- compileExpr decls rhs
-    modify $ \s -> s {csEnv = env0}
-    pure result
+    withFreshEnv $ do
+      bindLeft pat argVal
+      compileExpr decls rhs
   [T.FunClause {T.clauseParams = T.PNoArg}] ->
     unsupported $
       "nullary function applied to an argument: " ++ T.declIdentifier decl
