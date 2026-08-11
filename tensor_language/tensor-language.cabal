@@ -60,6 +60,11 @@ library
     exposed-modules:
       AST
       Compiler
+      Compile.Error
+      Compile.Monad
+      Compile.Helpers
+      Compile.Inline
+      Compile.Lower
       Parser
       Types
       TypedAST
