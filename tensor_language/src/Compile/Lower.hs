@@ -109,11 +109,9 @@ compileApp decls name arg = case name of
     ws <- expectWires "measure" =<< compileLeft decls arg
     when (null ws) $ unsupported "measure of empty register"
     measureWires ws
-  _ ->
-    case Map.lookup name decls of
-      Just _ ->
-        unsupported $
-          "user function with arguments not inlined yet: " ++ name
+  identifier ->
+    case Map.lookup identifier decls of
+      Just d -> callUserFunction decls d arg
       Nothing -> unsupported $ "unknown function: " ++ name
   where
     gate1q g a = do
@@ -124,6 +122,25 @@ compileApp decls name arg = case name of
           emitGate (at1 n w g)
           pure $ VWires [w]
         _ -> unsupported $ name ++ " expects a single qubit"
+
+-- | Evaluate @arg@, bind the single clause’s parameter pattern, lower the body.
+-- Local binders are scoped: outer @csEnv@ is restored afterward (steps/gates stay).
+callUserFunction :: DeclMap -> T.Decl -> T.LeftExpr -> Comp Value
+callUserFunction decls decl arg = case T.declClauses decl of
+  [T.FunClause {T.clauseParams = T.PLeftExpr pat, T.clauseRhs = rhs}] -> do
+    argVal <- compileLeft decls arg
+    env0 <- gets csEnv
+    modify $ \s -> s {csEnv = Map.empty}
+    bindLeft pat argVal
+    result <- compileExpr decls rhs
+    modify $ \s -> s {csEnv = env0}
+    pure result
+  [T.FunClause {T.clauseParams = T.PNoArg}] ->
+    unsupported $
+      "nullary function applied to an argument: " ++ T.declIdentifier decl
+  _ ->
+    unsupported $
+      "cannot call multi-clause or empty function: " ++ T.declIdentifier decl
 
 measureWires :: [Int] -> Comp Value
 measureWires ws = do

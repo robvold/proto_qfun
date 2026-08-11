@@ -31,6 +31,7 @@ data Value
   | VNat Int
   deriving (Eq, Show)
 
+-- TODO: Maybe ass the decleration map to the state?
 data CompState = CompState
   { csEnv :: Map.Map T.Identifier Value -- local bindings
   , csWidth :: Maybe Int -- Size of quantum register

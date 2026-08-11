@@ -8,5 +8,5 @@ Lowers typed programs (`TypedAST`) to HQP (`HQP.QOp.Syntax.Program`) from [atpl2
 | `Compile.Monad` | `Comp` state, emit/flush, value helpers |
 | `Compile.Helpers` | Decl map, gate placement (`at1`, `cxAt`) |
 | `Compile.Inline` | Resolve `main`, inline nullary calls |
-| `Compile.Lower` | Straight-line expression → HQP steps |
+| `Compile.Lower` | Straight-line expression → HQP steps; call user fns with args |
 
