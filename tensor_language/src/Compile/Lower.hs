@@ -26,6 +26,7 @@ import HQP.QOp.Syntax (QOp (..), Step (..))
 import qualified TypedAST as T
 import Types (natToInt)
 
+-- | Lower expr: emit HQP ops into state; return the expr’s denotation (Value)
 compileExpr :: DeclMap -> T.Expr -> Comp Value
 compileExpr decls expr = case expr of
   T.ELetExpr binds body -> do
@@ -35,20 +36,24 @@ compileExpr decls expr = case expr of
     unsupported "case (deferred measurement is Phase 3)"
   T.ELeftExpr le -> compileLeft decls le
 
+-- | Lower the RHS to a Value, then bind the pattern into csEnv.
 compileBind :: DeclMap -> (T.Pattern, T.Expr) -> Comp ()
 compileBind decls (pat, rhs) = do
   val <- compileExpr decls rhs
   bindPattern pat val
 
+-- | Lower a left-expression to a Value.
 compileLeft :: DeclMap -> T.LeftExpr -> Comp Value
-compileLeft decls = \case
-  T.PVar name ->
-    gets (Map.lookup name . csEnv) >>= \case
-      Just v -> pure v
-      Nothing -> unsupported $ "unbound variable: " ++ name
+compileLeft decls lExpr = case lExpr of
+  T.PVar name -> do
+    -- Look up the name in the environment to get the value bound to it.
+    v <- gets (Map.lookup name . csEnv)
+    case v of
+      Just v' -> pure v' -- Found the value, return it.
+      Nothing -> unsupported $ "unbound variable: " ++ name -- Not found, error.
   T.PDataType (T.LitNat n) -> pure $ VNat (natToInt n)
   T.PDataType (T.LitBit _) ->
-    unsupported "bit literals in quantum lowering"
+    unsupported "bit literals in quantum lowering" -- TODO: Why not allowed?
   T.PNil -> pure $ VWires []
   T.PCons a b -> do
     xs <- expectWires "cons head" =<< compileLeft decls a
@@ -70,7 +75,7 @@ compileApp decls name arg = case name of
     when (n < 0) $ unsupported "qinit with negative size"
     width <- gets csWidth
     case width of
-      Just _ -> unsupported "multiple qinit (single register only for now)"
+      Just _ -> unsupported "multiple qinit (single register only for now)" -- TODO: Handle multiple qinit in the future!.
       Nothing -> do
         let wires = [0 .. n - 1]
         modify $ \s -> s {csWidth = Just n}
@@ -79,7 +84,7 @@ compileApp decls name arg = case name of
   "X" -> gate1q X arg
   "Y" -> gate1q Y arg
   "Z" -> gate1q Z arg
-  "I" -> do
+  "I" -> do -- Identity gate, does nothing, therefore no need to emit a gate.
     ws <- expectWires "I" =<< compileLeft decls arg
     case ws of
       [_] -> pure $ VWires ws
@@ -161,7 +166,8 @@ bindTuple :: [T.LeftExpr] -> [Int] -> Comp ()
 bindTuple [] [] = pure ()
 bindTuple (p : ps) ws = case p of
   T.PVar name ->
-    -- ponytail: tuple elements are single qubits in current examples
+    -- ponytail: tuple elements are single qubits in current examples, so we can bind them directly.
+    -- TODO: Handle nested tuples in the future!, and more complex patterns inside the tuples.
     case ws of
       (w : rest) -> bindName name (VWires [w]) >> bindTuple ps rest
       [] -> unsupported "tuple pattern too long for value"

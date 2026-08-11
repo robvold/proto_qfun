@@ -24,7 +24,8 @@ import qualified TypedAST as T
 
 type DeclMap = Map.Map T.Identifier T.Decl
 
--- | Values bound to names in the program. Value for an expression while lowering
+-- | Values bound to names in the program. Value for an expression while lowering.
+-- What does this expr denote?” → wire indices / nats
 data Value
   = VWires [Int]
   | VNat Int
@@ -49,6 +50,7 @@ runComp m = evalStateT m emptyState
 unsupported :: String -> Comp a
 unsupported = lift . Left . UnsupportedError
 
+-- | Adds a single qubit gate as a pending gate.
 emitGate :: QOp -> Comp ()
 emitGate g = modify $ \s -> s {csPending = csPending s ++ [g]}
 
