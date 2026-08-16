@@ -12,6 +12,7 @@ module Compile.Monad (
   bindName,
   requireWidth,
   expectWires,
+  expectBits,
   expectNat,
 ) where
 
@@ -26,16 +27,18 @@ type DeclMap = Map.Map T.Identifier T.Decl
 
 -- | Values bound to names in the program. Value for an expression while lowering.
 -- What does this expr denote?” → wire indices / nats
-data Value
+data Value -- Compile time values.
   = VWires [Int]
+  | VBits [Int] -- classical bits still identified with measured qubit wires
   | VNat Int
+  | VTuple [Value]
   deriving (Eq, Show)
 
--- TODO: Maybe ass the decleration map to the state?
+-- TODO: Maybe add the decleration map to the state?
 data CompState = CompState
   { csEnv :: Map.Map T.Identifier Value -- local bindings
   , csWidth :: Maybe Int -- Size of quantum register
-  , csPending :: [QOp] -- left-to-right gate order; flushed as one Unitary. Gates seen since the last step boundary, in program order. Not yet an HQP Step
+  , csPending :: [QOp] -- left-to-right gate order; flushed as one Unitary. Gates seen since the last step boundary, in program order. Not yet in an HQP Step
   , csSteps :: [Step] -- newest at head; reversed at end
   }
 
@@ -92,11 +95,22 @@ requireWidth =
 -- | Expect a value to be a list of qubit wires. String is context for error messages.
 expectWires :: String -> Value -> Comp [Int]
 expectWires _ (VWires ws) = pure ws
-expectWires ctx (VNat _) =
-  unsupported $ ctx ++ ": expected qubit wire(s), got Nat"
+expectWires ctx other =
+  unsupported $ ctx ++ ": expected qubit wire(s), got " ++ valueKind other
 
--- | Expect a value to be a natural number. String is context for error messages.
+expectBits :: String -> Value -> Comp [Int]
+expectBits _ (VBits bs) = pure bs
+expectBits ctx other =
+  unsupported $ ctx ++ ": expected bit(s), got " ++ valueKind other
+
 expectNat :: String -> Value -> Comp Int
 expectNat _ (VNat n) = pure n
-expectNat ctx (VWires _) =
-  unsupported $ ctx ++ ": expected Nat, got qubit wire(s)"
+expectNat ctx other =
+  unsupported $ ctx ++ ": expected Nat, got " ++ valueKind other
+
+valueKind :: Value -> String
+valueKind = \case
+  VWires _ -> "qubit wire(s)"
+  VBits _ -> "bit(s)"
+  VNat _ -> "Nat"
+  VTuple _ -> "tuple"

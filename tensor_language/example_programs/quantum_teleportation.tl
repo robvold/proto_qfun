@@ -21,6 +21,17 @@ quantumTeleport =
                1 -> ([1, 1], (X (Z q2')))
             )
 
+quantumTeleport2 :: (Bit[2], Qubit)
+quantumTeleport2 =
+  let [q0, q1, q2] = qinit 3
+      [q0', q1', q2'] = teleportSetup [q0, q1, q2]
+      [b0, b1] = measure [q0', q1']
+  in case [b0, b1] of
+       [0, 0] -> ([0, 0], (I q2'))
+       [0, 1] -> ([0, 1], (X q2'))
+       [1, 0] -> ([1, 0], (Z q2'))
+       [1, 1] -> ([1, 1], (X (Z q2')))
+
 -- Bell pair on q1, q2, then Alice entangles q0 with q1 and applies H on q0
 teleportSetup :: Qubit[3] <-> Qubit[3]
 teleportSetup [q0, q1, q2] =
