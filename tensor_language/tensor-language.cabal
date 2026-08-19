@@ -64,6 +64,7 @@ library
       Compile.Monad
       Compile.Helpers
       Compile.Lower
+      Compile.Eval
       Parser
       Types
       TypedAST
