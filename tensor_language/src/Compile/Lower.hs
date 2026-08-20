@@ -81,7 +81,6 @@ compileApp :: DeclMap -> T.Identifier -> T.LeftExpr -> Comp Value
 compileApp decls name arg = case name of
   "qinit" -> do
     n <- expectNat "qinit" =<< compileLeft decls arg
-    when (n < 0) $ throwC (InvalidOpError "qinit with negative size")
     width <- gets csWidth
     case width of
       Just _ -> unsupported "multiple qinit (single register only for now)"
@@ -170,32 +169,34 @@ measureWires ws = do
 ------------------------------------------------------------------------
 -- Bit-case → DirectSum (Select)
 ------------------------------------------------------------------------
- -- TODO: understand this code chapter
 data CaseLeaf = CaseLeaf
   { leafOp :: QOp -- full-width arm unitary
   , leafMeasWires :: Maybe [Int]
   , leafVal :: Value -- quantum result of the arm (before wrapping control bits)
   }
 
+-- | Compile a bit-case expression to a DirectSum (Select) operation.
+-- Main case compilation function. 
 compileBitCase :: DeclMap -> T.Expr -> [(T.LeftExpr, T.Expr)] -> Comp Value
 compileBitCase decls scrut arms = do
   rows <- flattenCase decls [] [] (T.ECase scrut arms)
   case rows of
     [] -> throwC (InvalidCaseError "empty case")
     ((ctrls, _, _) : rest) -> do
-      unless (all (\(cs, _, _) -> cs == ctrls) rest) $
+      unless (all (\(cs, _, _) -> cs == ctrls) rest) $ -- Check that all arms have the same control bits
         unsupported "nested case arms must scrutinee the same bits in the same order"
       let k = length ctrls
       when (k == 0) $ throwC (InvalidCaseError "case scrutinee must be one or more bits")
       unless (length rows == 2 ^ k) $
         unsupported "incomplete bit-case (missing 0/1 arms)"
-      let paths = map (\(_, p, _) -> p) rows
+      let paths = map (\(_, p, _) -> p) rows -- Extract the bit paths from the flattened table
       unless (length (Map.fromList [(p, ()) | p <- paths]) == 2 ^ k) $
-        throwC (InvalidCaseError "duplicate bit-path arms")
+        unsupported "case on bits: duplicate or missing bit-path arms"
       leaves <- traverse (\(path, body) -> (path,) <$> classifyLeaf decls path body) [(p, e) | (_, p, e) <- rows]
       emitDirectSumCase ctrls leaves
 
 -- | Flatten nested bit-@case@ and list patterns into @(control wires, bit path, leaf)@.
+-- Flattens case to a table, where bit path is the key (pattern) and the leaf is the return of the case arms.
 flattenCase :: DeclMap -> [Int] -> [Bool] -> T.Expr -> Comp [([Int], [Bool], T.Expr)]
 flattenCase decls prefixWires prefixBits expr = case expr of
   T.ECase scrut arms -> do
@@ -214,11 +215,15 @@ flattenCase decls prefixWires prefixBits expr = case expr of
         throwC (InvalidCaseError "case arm pattern width does not match scrutinee")
       flattenCase decls (prefixWires ++ cs) (prefixBits ++ path) body
 
+-- | Extract the bit path from a pattern, encoding the path chosen from the different arms
+-- of the case.
 bitPathFromPat :: T.LeftExpr -> Comp [Bool]
 bitPathFromPat le = case bitPath le of
   Just bs -> pure bs
   Nothing -> unsupported "case on non-bit patterns (bit literals or lists of bits only)"
 
+-- | Extract the maybe bit path from a left expression, encoding the path chosen from the different arms
+-- of the case.
 bitPath :: T.LeftExpr -> Maybe [Bool]
 bitPath (T.PDataType (T.LitBit (Bit b))) = Just [b]
 bitPath T.PNil = Just []
@@ -274,6 +279,8 @@ ghostCompileArm decls expr = do
   (u, mMeas) <- harvestArm n pending steps
   pure $ CaseLeaf u mMeas val
 
+-- | Classify the result of a ghost-compiled arm, 
+-- returning the unitary and the maybe measured wires.
 harvestArm :: Int -> [QOp] -> [Step] -> Comp (QOp, Maybe [Int])
 harvestArm n pending steps = case (pending, steps) of
   (gs, []) ->
@@ -287,6 +294,8 @@ harvestArm n pending steps = case (pending, steps) of
   _ ->
     throwC (CompileBugError ("unexpected steps in arm: " ++ show steps))
 
+-- | Split leading bit literals from a left expression, 
+--returning the bit path and the remaining expression.
 splitLeadingBitLits :: T.LeftExpr -> Comp ([Bool], T.LeftExpr)
 splitLeadingBitLits (T.PCons a b) = case bitPath a of
   Just [x] -> do
@@ -295,6 +304,7 @@ splitLeadingBitLits (T.PCons a b) = case bitPath a of
   _ -> pure ([], T.PCons a b)
 splitLeadingBitLits other = pure ([], other)
 
+-- | Emit a DirectSum operation for a bit-case. 
 emitDirectSumCase :: [Int] -> [([Bool], CaseLeaf)] -> Comp Value
 emitDirectSumCase ctrls leaves = case leaves of
   [] -> throwC (InvalidCaseError "empty case")
