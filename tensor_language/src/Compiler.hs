@@ -9,7 +9,7 @@ import qualified Data.Map as Map
 import Compile.Error (CompileError (..))
 import Compile.Helpers (buildDeclMap)
 import Compile.Lower (compileExpr)
-import Compile.Monad (Comp, CompState (..), flushPending, runComp, unsupported)
+import Compile.Monad (Comp, CompState (..), flushPending, runComp, throwC)
 import HQP.QOp.Syntax (Program)
 import qualified TypedAST as T
 
@@ -18,7 +18,7 @@ compile :: T.Program -> Either CompileError Program
 compile prog = runComp $ do
   let decls = buildDeclMap prog
   mainDecl <-
-    maybe (unsupported "missing main") pure $
+    maybe (throwC MissingMainError) pure $
       Map.lookup "main" decls
   body <- mainBody mainDecl
   _ <- compileExpr decls body
@@ -31,4 +31,4 @@ mainBody decl = case T.declClauses decl of
   [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
     pure rhs
   _ ->
-    unsupported "main (or entry) must be a single nullary clause"
+    throwC MainNotNullaryError

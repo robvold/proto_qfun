@@ -19,7 +19,7 @@ failed=0
 
 for file in "${files[@]}"; do
   case "$(basename "$file")" in
-    possible_syntactic_suggar.tl) continue ;; # Skip possible_syntactic_suggar.tl — notes only, no main.
+    (possible_syntactic_suggar.tl) continue #Skip possible_syntactic_suggar.tl — notes only, no main.
   esac
   echo "=== $file ==="
   err="$(mktemp)"

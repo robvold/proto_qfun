@@ -5,7 +5,9 @@ module Compile.Monad (
   Comp,
   emptyState,
   runComp,
+  throwC,
   unsupported,
+  valueKind,
   emitGate,
   flushPending,
   emitStep,
@@ -19,7 +21,7 @@ module Compile.Monad (
 import Control.Monad (unless, when)
 import Control.Monad.State (StateT, evalStateT, gets, modify, lift)
 import qualified Data.Map as Map
-import Compile.Error (CompileError (..))
+import Compile.Error (CompileError (..), ValueKind (..))
 import HQP.QOp.Syntax (QOp, Step (..), (>:))
 import qualified TypedAST as T
 
@@ -51,8 +53,11 @@ type Comp a = StateT CompState (Either CompileError) a
 runComp :: Comp a -> Either CompileError a
 runComp m = evalStateT m emptyState
 
+throwC :: CompileError -> Comp a
+throwC = lift . Left
+
 unsupported :: String -> Comp a
-unsupported = lift . Left . UnsupportedError
+unsupported = throwC . UnsupportedError
 
 -- | Adds a single qubit gate as a pending gate.
 emitGate :: QOp -> Comp ()
@@ -81,8 +86,7 @@ bindName :: T.Identifier -> Value -> Comp ()
 bindName name v = do
   exists <- gets (Map.member name . csEnv)
   when exists $
-    unsupported $
-      "rebinding variable: " ++ name
+    throwC (RebindingVariableError name)
   modify $ \s -> s {csEnv = Map.insert name v (csEnv s)}
 
 -- | Require a width for the quantum register, used to check that the gate is applied to the correct number of qubits.
@@ -90,27 +94,27 @@ requireWidth :: Comp Int
 requireWidth =
   gets csWidth >>= \case
     Just n -> pure n
-    Nothing -> unsupported "gate used before qinit"
+    Nothing -> throwC (InvalidOpError "gate used before qinit")
 
 -- | Expect a value to be a list of qubit wires. String is context for error messages.
 expectWires :: String -> Value -> Comp [Int]
 expectWires _ (VWires ws) = pure ws
 expectWires ctx other =
-  unsupported $ ctx ++ ": expected qubit wire(s), got " ++ valueKind other
+  throwC (ValueKindMismatchError ctx KindWires (valueKind other))
 
 expectBits :: String -> Value -> Comp [Int]
 expectBits _ (VBits bs) = pure bs
 expectBits ctx other =
-  unsupported $ ctx ++ ": expected bit(s), got " ++ valueKind other
+  throwC (ValueKindMismatchError ctx KindBits (valueKind other))
 
 expectNat :: String -> Value -> Comp Int
 expectNat _ (VNat n) = pure n
 expectNat ctx other =
-  unsupported $ ctx ++ ": expected Nat, got " ++ valueKind other
+  throwC (ValueKindMismatchError ctx KindNat (valueKind other))
 
-valueKind :: Value -> String
+valueKind :: Value -> ValueKind
 valueKind = \case
-  VWires _ -> "qubit wire(s)"
-  VBits _ -> "bit(s)"
-  VNat _ -> "Nat"
-  VTuple _ -> "tuple"
+  VWires _ -> KindWires
+  VBits _ -> KindBits
+  VNat _ -> KindNat
+  VTuple _ -> KindTuple

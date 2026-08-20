@@ -7,6 +7,7 @@ module Compile.Lower (
 import Control.Monad (unless, when)
 import Control.Monad.State (get, gets, modify, put)
 import qualified Data.Map as Map
+import Compile.Error (CompileError (..))
 import Compile.Helpers (at1, composeFull, cxAt, dsSelect)
 import Compile.Monad
   ( Comp,
@@ -21,7 +22,9 @@ import Compile.Monad
     expectBits,
     flushPending,
     requireWidth,
+    throwC,
     unsupported,
+    valueKind,
   )
 import HQP.QOp.Syntax (QOp (..), Step (..))
 import qualified TypedAST as T
@@ -49,10 +52,10 @@ compileLeft decls lExpr = case lExpr of
   T.PVar name ->
     gets (Map.lookup name . csEnv) >>= \case
       Just v' -> pure v'
-      Nothing -> unsupported $ "unbound variable: " ++ name
+      Nothing -> throwC (UnboundVariableError name)
   T.PDataType (T.LitNat n) -> pure $ VNat (natToInt n)
   T.PDataType (T.LitBit _) ->
-    unsupported "bare bit literals outside bit-case"
+    throwC (UnsupportedError "bare bit literals outside bit-case")
   T.PNil -> pure $ VWires []
   T.PCons a b -> do
     va <- compileLeft decls a
@@ -63,8 +66,7 @@ compileLeft decls lExpr = case lExpr of
       (VWires xs, VBits []) -> pure $ VWires xs
       (VBits xs, VWires []) -> pure $ VBits xs
       _ ->
-        unsupported $
-          "cons of mixed value kinds: " ++ show va ++ " and " ++ show vb
+        throwC (ValueKindMismatchError "cons" (valueKind va) (valueKind vb))
   T.PTuple xs -> VTuple <$> traverse (compileLeft decls) xs
   T.PAppFunctionNoArg name -> compileAppNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
@@ -73,13 +75,13 @@ compileAppNoArg :: DeclMap -> T.Identifier -> Comp Value
 compileAppNoArg decls name =
   case Map.lookup name decls of
     Just d -> callUserNoArg decls d
-    Nothing -> unsupported $ "unknown nullary function: " ++ name
+    Nothing -> throwC (UnknownFunctionError name)
 
 compileApp :: DeclMap -> T.Identifier -> T.LeftExpr -> Comp Value
 compileApp decls name arg = case name of
   "qinit" -> do
     n <- expectNat "qinit" =<< compileLeft decls arg
-    when (n < 0) $ unsupported "qinit with negative size"
+    when (n < 0) $ throwC (InvalidOpError "qinit with negative size")
     width <- gets csWidth
     case width of
       Just _ -> unsupported "multiple qinit (single register only for now)"
@@ -95,31 +97,31 @@ compileApp decls name arg = case name of
     ws <- expectWires "I" =<< compileLeft decls arg
     case ws of
       [_] -> pure $ VWires ws
-      _ -> unsupported "I expects a single qubit"
+      _ -> throwC (InvalidOpError ("I expects 1 qubit(s), got " ++ show (length ws)))
   "S" -> gate1q (R Z (1 / 2)) arg
   "T" -> gate1q (R Z (1 / 4)) arg
   "CNOT" -> do
     ws <- expectWires "CNOT" =<< compileLeft decls arg
     case ws of
       [c, t] -> do
-        when (c == t) $ unsupported "CNOT control and target are the same wire"
+        when (c == t) $ throwC (InvalidOpError "CNOT control and target are the same wire")
         n <- requireWidth
         emitGate (cxAt n c t)
         pure $ VWires [c, t]
-      _ -> unsupported $ "CNOT expects 2 wires, got " ++ show (length ws)
+      _ -> throwC (InvalidOpError ("CNOT expects 2 qubit(s), got " ++ show (length ws)))
   "meas" -> do
     ws <- expectWires "meas" =<< compileLeft decls arg
     case ws of
       [w] -> measureWires [w]
-      _ -> unsupported "meas expects a single qubit"
+      _ -> throwC (InvalidOpError ("meas expects 1 qubit(s), got " ++ show (length ws)))
   "measure" -> do
     ws <- expectWires "measure" =<< compileLeft decls arg
-    when (null ws) $ unsupported "measure of empty register"
+    when (null ws) $ throwC (InvalidOpError "measure of empty register")
     measureWires ws
   userDefinedFunc ->
     case Map.lookup userDefinedFunc decls of
       Just d -> callUser decls d arg
-      Nothing -> unsupported $ "unknown function: " ++ userDefinedFunc
+      Nothing -> throwC (UnknownFunctionError userDefinedFunc)
   where
     gate1q g a = do
       ws <- expectWires name =<< compileLeft decls a
@@ -128,7 +130,7 @@ compileApp decls name arg = case name of
           n <- requireWidth
           emitGate (at1 n w g)
           pure $ VWires [w]
-        _ -> unsupported $ name ++ " expects a single qubit"
+        _ -> throwC (InvalidOpError (name ++ " expects 1 qubit(s), got " ++ show (length ws)))
 
 withFreshEnv :: Comp a -> Comp a
 withFreshEnv m = do
@@ -143,11 +145,9 @@ callUserNoArg decls decl = case T.declClauses decl of
   [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
     withFreshEnv $ compileExpr decls rhs
   [T.FunClause {T.clauseParams = T.PLeftExpr _}] ->
-    unsupported $
-      "function with arguments called with no arguments: " ++ T.declIdentifier decl
+    throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument, got none")
   _ ->
-    unsupported $
-      "cannot call multi-clause or empty function: " ++ T.declIdentifier decl
+    unsupported ("multi-clause or empty function: " ++ T.declIdentifier decl)
 
 callUser :: DeclMap -> T.Decl -> T.LeftExpr -> Comp Value
 callUser decls decl arg = case T.declClauses decl of
@@ -157,11 +157,9 @@ callUser decls decl arg = case T.declClauses decl of
       bindLeft pat argVal
       compileExpr decls rhs
   [T.FunClause {T.clauseParams = T.PNoArg}] ->
-    unsupported $
-      "nullary function applied to an argument: " ++ T.declIdentifier decl
+    throwC (FunctionArityError (T.declIdentifier decl) "expected no arguments, got 1")
   _ ->
-    unsupported $
-      "cannot call multi-clause or empty function: " ++ T.declIdentifier decl
+    unsupported ("multi-clause or empty function: " ++ T.declIdentifier decl)
 
 measureWires :: [Int] -> Comp Value
 measureWires ws = do
@@ -183,17 +181,17 @@ compileBitCase :: DeclMap -> T.Expr -> [(T.LeftExpr, T.Expr)] -> Comp Value
 compileBitCase decls scrut arms = do
   rows <- flattenCase decls [] [] (T.ECase scrut arms)
   case rows of
-    [] -> unsupported "empty case"
+    [] -> throwC (InvalidCaseError "empty case")
     ((ctrls, _, _) : rest) -> do
       unless (all (\(cs, _, _) -> cs == ctrls) rest) $
         unsupported "nested case arms must scrutinee the same bits in the same order"
       let k = length ctrls
-      when (k == 0) $ unsupported "case scrutinee must be one or more bits"
+      when (k == 0) $ throwC (InvalidCaseError "case scrutinee must be one or more bits")
       unless (length rows == 2 ^ k) $
-        unsupported "case on bits requires a complete table of 0/1 arms"
+        unsupported "incomplete bit-case (missing 0/1 arms)"
       let paths = map (\(_, p, _) -> p) rows
       unless (length (Map.fromList [(p, ()) | p <- paths]) == 2 ^ k) $
-        unsupported "case on bits: duplicate or missing bit-path arms"
+        throwC (InvalidCaseError "duplicate bit-path arms")
       leaves <- traverse (\(path, body) -> (path,) <$> classifyLeaf decls path body) [(p, e) | (_, p, e) <- rows]
       emitDirectSumCase ctrls leaves
 
@@ -202,7 +200,7 @@ flattenCase :: DeclMap -> [Int] -> [Bool] -> T.Expr -> Comp [([Int], [Bool], T.E
 flattenCase decls prefixWires prefixBits expr = case expr of
   T.ECase scrut arms -> do
     cs <- expectBits "case scrutinee" =<< compileExpr decls scrut
-    when (null cs) $ unsupported "case scrutinee must be one or more bits"
+    when (null cs) $ throwC (InvalidCaseError "case scrutinee must be one or more bits")
     concat <$> traverse (flattenArm cs) arms
   T.ELetExpr binds body -> do
     rows <- flattenCase decls prefixWires prefixBits body
@@ -213,13 +211,13 @@ flattenCase decls prefixWires prefixBits expr = case expr of
     flattenArm cs (pat, body) = do
       path <- bitPathFromPat pat
       unless (length path == length cs) $
-        unsupported "case arm pattern width does not match scrutinee"
+        throwC (InvalidCaseError "case arm pattern width does not match scrutinee")
       flattenCase decls (prefixWires ++ cs) (prefixBits ++ path) body
 
 bitPathFromPat :: T.LeftExpr -> Comp [Bool]
 bitPathFromPat le = case bitPath le of
   Just bs -> pure bs
-  Nothing -> unsupported "case arms must be bit literals or lists of bit literals"
+  Nothing -> unsupported "case on non-bit patterns (bit literals or lists of bits only)"
 
 bitPath :: T.LeftExpr -> Maybe [Bool]
 bitPath (T.PDataType (T.LitBit (Bit b))) = Just [b]
@@ -247,21 +245,20 @@ quantumArmExpr path = \case
   T.ELeftExpr le -> do
     (lits, rest) <- splitLeadingBitLits le
     unless (null lits || lits == path) $
-      unsupported "bit-case: bit constants in arm must match path"
+      throwC (InvalidCaseError "bit constants in arm must match path")
     case rest of
       T.PNil ->
-        unsupported "bit-case: arm has no quantum payload"
+        throwC (InvalidCaseError "arm has no quantum payload")
       _ ->
         pure $ T.ELeftExpr rest
   T.ECase {} ->
-    unsupported "bit-case: leftover nested case after flatten"
+    throwC (CompileBugError "leftover nested case after flatten")
 
 checkBitLitsMatch :: [Bool] -> T.LeftExpr -> Comp ()
 checkBitLitsMatch path le = case bitPath le of
   Just bs | bs == path -> pure ()
   _ ->
-    unsupported $
-      "bit-case: tuple bit constants must match arm path " ++ show path
+    throwC (InvalidCaseError "bit constants in arm must match path")
 
 -- | Lower an arm with the real compiler (lets, lists, user functions, gates);
 -- restore outer state so only the arm's unitary is harvested.
@@ -288,7 +285,7 @@ harvestArm n pending steps = case (pending, steps) of
   ([], [Measure ws]) ->
     pure (Id n, Just ws)
   _ ->
-    unsupported $ "bit-case: unexpected steps in arm: " ++ show steps
+    throwC (CompileBugError ("unexpected steps in arm: " ++ show steps))
 
 splitLeadingBitLits :: T.LeftExpr -> Comp ([Bool], T.LeftExpr)
 splitLeadingBitLits (T.PCons a b) = case bitPath a of
@@ -300,15 +297,15 @@ splitLeadingBitLits other = pure ([], other)
 
 emitDirectSumCase :: [Int] -> [([Bool], CaseLeaf)] -> Comp Value
 emitDirectSumCase ctrls leaves = case leaves of
-  [] -> unsupported "bit-case: no arms"
+  [] -> throwC (InvalidCaseError "empty case")
   ((_, first) : rest) -> do
     let measured = leafMeasWires first
     unless (all ((== measured) . leafMeasWires . snd) rest) $
-      unsupported "bit-case: mix of measure and non-measure arms"
+      unsupported "mix of measure and non-measure case arms"
     n <- requireWidth
     let table = Map.fromList [(p, leafOp l) | (p, l) <- leaves]
     case dsSelect n ctrls table of
-      Left msg -> unsupported msg
+      Left err -> throwC err
       Right op -> emitGate op
     case measured of
       Nothing ->
@@ -323,7 +320,7 @@ emitDirectSumCase ctrls leaves = case leaves of
 
 bindPattern :: T.Pattern -> Value -> Comp ()
 bindPattern pat val = case pat of
-  T.PNoArg -> unsupported "PNoArg in let binding"
+  T.PNoArg -> throwC (InvalidPatternError "PNoArg in let binding")
   T.PLeftExpr le -> bindLeft le val
 
 bindLeft :: T.LeftExpr -> Value -> Comp ()
@@ -331,25 +328,25 @@ bindLeft le val = case (le, val) of
   (T.PVar name, v) -> bindName name v
   (T.PNil, VWires []) -> pure ()
   (T.PNil, VBits []) -> pure ()
-  (T.PNil, _) -> unsupported "[] pattern matched non-empty value"
+  (T.PNil, _) -> throwC (InvalidPatternError "[] pattern matched non-empty value")
   (T.PCons p ps, VWires (w : ws)) -> do
     bindLeft p (VWires [w])
     bindLeft ps (VWires ws)
   (T.PCons p ps, VBits (b : bs)) -> do
     bindLeft p (VBits [b])
     bindLeft ps (VBits bs)
-  (T.PCons {}, _) -> unsupported "cons pattern arity mismatch"
+  (T.PCons {}, _) -> throwC (InvalidPatternError "cons pattern arity mismatch")
   (T.PTuple ps, VTuple vs) -> bindTupleValues ps vs
   (T.PTuple ps, VWires ws) -> bindTupleWires ps ws
-  (T.PTuple {}, _) -> unsupported "tuple pattern value mismatch"
-  (T.PDataType {}, _) -> unsupported "literal patterns in let bindings"
-  (T.PAppFunction {}, _) -> unsupported "function patterns in let bindings"
-  (T.PAppFunctionNoArg {}, _) -> unsupported "nullary function patterns in let bindings"
+  (T.PTuple {}, _) -> throwC (InvalidPatternError "tuple pattern arity mismatch")
+  (T.PDataType {}, _) -> throwC (InvalidPatternError "literal patterns in let bindings")
+  (T.PAppFunction {}, _) -> throwC (InvalidPatternError "function patterns in let bindings")
+  (T.PAppFunctionNoArg {}, _) -> throwC (InvalidPatternError "function patterns in let bindings")
 
 bindTupleValues :: [T.LeftExpr] -> [Value] -> Comp ()
 bindTupleValues [] [] = pure ()
 bindTupleValues (p : ps) (v : vs) = bindLeft p v >> bindTupleValues ps vs
-bindTupleValues _ _ = unsupported "tuple pattern arity mismatch"
+bindTupleValues _ _ = throwC (InvalidPatternError "tuple pattern arity mismatch")
 
 bindTupleWires :: [T.LeftExpr] -> [Int] -> Comp ()
 bindTupleWires [] [] = pure ()
@@ -357,7 +354,7 @@ bindTupleWires (p : ps) ws = case p of
   T.PVar name ->
     case ws of
       (w : rest) -> bindName name (VWires [w]) >> bindTupleWires ps rest
-      [] -> unsupported "tuple pattern too long for value"
-  T.PCons {} -> unsupported "nested cons in tuple pattern (use flat qubit vars)"
-  _ -> unsupported $ "unsupported tuple pattern element: " ++ show p
-bindTupleWires [] (_ : _) = unsupported "tuple pattern too short for value"
+      [] -> throwC (InvalidPatternError "tuple pattern arity mismatch")
+  T.PCons {} -> unsupported "nested cons in tuple pattern"
+  _ -> throwC (CompileBugError ("unsupported tuple pattern element: " ++ show p))
+bindTupleWires [] (_ : _) = throwC (InvalidPatternError "tuple pattern arity mismatch")

@@ -10,6 +10,7 @@ module Compile.Helpers (
 import Data.List (sortOn)
 import qualified Data.Map as Map
 import HQP.QOp.Syntax (QOp (..), op_qubits, (>:), (⊗))
+import Compile.Error (CompileError (..))
 import Compile.Monad (DeclMap)
 import qualified TypedAST as T
 
@@ -42,7 +43,7 @@ composeFull _ gs = foldl1 (>:) gs -- Left-to-right composition
 
 -- | Nested DirectSum of full-width (@n@-qubit) arm unitaries, controls in list order.
 -- Each table entry must be identity on the control wires.
-dsSelect :: Int -> [Int] -> Map.Map [Bool] QOp -> Either String QOp
+dsSelect :: Int -> [Int] -> Map.Map [Bool] QOp -> Either CompileError QOp
 dsSelect n ctrls table = do
   let k = length ctrls
       others = [i | i <- [0 .. n - 1], i `notElem` ctrls]
@@ -68,27 +69,27 @@ dsSelect n ctrls table = do
           unlessEqWidth a b
           pure (DirectSum a b)
 
-unlessEqWidth :: QOp -> QOp -> Either String ()
+unlessEqWidth :: QOp -> QOp -> Either CompileError ()
 unlessEqWidth a b
   | op_qubits a == op_qubits b = Right ()
-  | otherwise = Left "DirectSum arms have different widths"
+  | otherwise = Left (CompileBugError "DirectSum arms have different widths")
 
-stripCtrls :: Int -> QOp -> Either String QOp
+stripCtrls :: Int -> QOp -> Either CompileError QOp
 stripCtrls 0 u = Right u
 stripCtrls k u = stripCtrl u >>= stripCtrls (k - 1)
 
 -- | Drop local qubit 0, which must be an identity factor.
-stripCtrl :: QOp -> Either String QOp
+stripCtrl :: QOp -> Either CompileError QOp
 stripCtrl op = case op of
   Id n | n >= 1 -> Right (Id (n - 1))
   Tensor a b
     | op_qubits a == 0 -> stripCtrl b
     | op_qubits a == 1 && isId1 a -> Right b
     | op_qubits a > 1 -> Tensor <$> stripCtrl a <*> pure b
-    | otherwise -> Left "case arm unitary acts on a control bit"
+    | otherwise -> Left (InvalidCaseError "case arm unitary acts on a control bit")
   Compose a b -> Compose <$> stripCtrl a <*> stripCtrl b
   Adjoint a -> Adjoint <$> stripCtrl a
-  _ -> Left "case arm unitary acts on a control bit (cannot strip control)"
+  _ -> Left (InvalidCaseError "case arm unitary acts on a control bit")
 
 isId1 :: QOp -> Bool
 isId1 (Id 1) = True
