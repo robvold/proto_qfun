@@ -172,7 +172,7 @@ measureWires ws = do
 ------------------------------------------------------------------------
 -- Bit-case → DirectSum (Select)
 ------------------------------------------------------------------------
-
+ -- TODO: understand this code chapter
 data CaseLeaf = CaseLeaf
   { leafOp :: QOp -- full-width arm unitary
   , leafMeasWires :: Maybe [Int]
