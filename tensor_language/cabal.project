@@ -1,0 +1,14 @@
+packages: .
+
+-- HQP from https://github.com/diku-dk/atpl25-pub (package under HQPlayground/).
+-- Upstream packaging is incomplete for cabal consumers: missing LICENSE/CHANGELOG/
+-- TestQFT.hs, and library `core` is private. post-checkout patches that so we can
+-- depend on hqp:core. Revisit if upstream fixes the package.
+source-repository-package
+  type: git
+  location: https://github.com/diku-dk/atpl25-pub.git
+  tag: f0c073983d4a9c8717ca7a81c7569a2f88c060d9
+  subdir: HQPlayground
+  -- Inline: HLS/hie-bios uses --builddir under
+  -- ~/.cache/hie-bios, so paths like ../../../scripts/... do not resolve.
+  post-checkout-command: sh -c "printf '%s\\n' 'module Main where' 'main :: IO ()' 'main = pure ()' > HQPlayground/exe/TestQFT.hs && touch HQPlayground/CHANGELOG.md HQPlayground/LICENSE && awk '/^library core$/ { print; getline; print; print \"    visibility: public\"; next } { print }' HQPlayground/hqp.cabal > HQPlayground/hqp.cabal.tmp && mv HQPlayground/hqp.cabal.tmp HQPlayground/hqp.cabal"

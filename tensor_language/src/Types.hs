@@ -2,6 +2,7 @@ module Types (
   Bit (..),
   Nat (..),
   intToNat,
+  natToInt
 ) where
 
 import Data.Complex (Complex)
@@ -24,5 +25,9 @@ intToNat n = Succ (intToNat (n - 1))
 natToInteger :: Nat -> Integer
 natToInteger Zero = 0
 natToInteger (Succ n) = 1 + natToInteger n
+
+natToInt :: Nat -> Int
+natToInt Zero = 0
+natToInt (Succ n) = 1 + natToInt n
 
 -- Possibly implement a type for a quantum register that functions work with instead of working with qubits and bits

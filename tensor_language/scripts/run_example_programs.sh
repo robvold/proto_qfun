@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run all .tl files in example_programs/ through the tensor-language parser.
+# Evaluate all runnable .tl files in example_programs/ (default CLI: eval).
 
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 shopt -s nullglob
@@ -18,6 +18,9 @@ passed=0
 failed=0
 
 for file in "${files[@]}"; do
+  case "$(basename "$file")" in
+    (possible_syntactic_suggar.tl) continue #Skip possible_syntactic_suggar.tl — notes only, no main.
+  esac
   echo "=== $file ==="
   err="$(mktemp)"
   if cabal run -v0 tensor-language -- "$file" 2>"$err"; then

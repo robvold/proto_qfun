@@ -1,6 +1,7 @@
 main :: Program
 main = measurementFeedForward
 
+-- Returns two equal bits
 measurementFeedForward :: Bit[2]
 measurementFeedForward =
   let [q0, q1] = qinit 2 

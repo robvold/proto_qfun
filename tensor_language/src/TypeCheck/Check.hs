@@ -194,6 +194,7 @@ checkLetBinding (pat, rhs) = do
   pat' <- bindLeftPattern ty pat
   pure (TypedAST.PLeftExpr pat', rhs')
 
+-- TODO: Rename to inferType or something similar.
 -- Synthesize the type of an expression (also build TypedAST).
 synthExpr :: Expr -> TC (TypeExpr, TypedAST.Expr)
 synthExpr (ELeftExpr le) = do

@@ -21,7 +21,7 @@ checkDeclLin decl = do
   let rev = isReversible (T.declType decl)
   modify $ \s -> s {inReversibleContext = rev}
   checkReversibleCardinality (T.declType decl)
-  mapM_ checkClauseLin (T.declClauses decl)
+  mapM_ checkClauseLin (T.declClauses decl) -- Checks linear use of variables in all types of functions
   -- -> with an argument: body must use some non-reversible op (else it should be <->).
   -- Nullary -> cannot be <-> in the type language, so skip.
   unless rev $
@@ -56,7 +56,7 @@ addLive name = do
   modify $ \s ->
     s
       { liveVar = name : liveVar s
-      , killedVar = filter (/= name) (killedVar s)
+      , killedVar = filter (/= name) (killedVar s) -- Allows for rebinding: ex q = H q. 
       }
 
 useVar :: T.Identifier -> TC ()
