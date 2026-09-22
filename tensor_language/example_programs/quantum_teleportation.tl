@@ -21,6 +21,19 @@ quantumTeleport =
                1 -> ([1, 1], (X (Z q2')))
             )
 
+-- Would not work in current implementation
+quantumTeleportNotWorking :: (Bit[2], Qubit)
+quantumTeleportNotWorking =
+  let [q0, q1, q2] = qinit 3
+      [q0', q1', q2'] = teleportSetup [q0, q1, q2]
+      [b0, b1] = measure [q0', q1']
+  in case b0 of
+       0 -> ([0, 1], (X q2')) -- drops b1 here
+       1 -> (case b1 of
+               0 -> ([1, 0], (Z q2'))
+               1 -> ([1, 1], (X (Z q2')))
+            )
+
 quantumTeleport2 :: (Bit[2], Qubit)
 quantumTeleport2 =
   let [q0, q1, q2] = qinit 3

@@ -20,7 +20,7 @@ checkDeclLin :: T.Decl -> TC ()
 checkDeclLin decl = do
   let rev = isReversible (T.declType decl)
   modify $ \s -> s {inReversibleContext = rev}
-  checkReversibleCardinality (T.declType decl)
+  checkReversibleCardinality (T.declType decl) -- Only checks for reversible functions.
   mapM_ checkClauseLin (T.declClauses decl) -- Checks linear use of variables in all types of functions
   -- -> with an argument: body must use some non-reversible op (else it should be <->).
   -- Nullary -> cannot be <-> in the type language, so skip.
