@@ -108,6 +108,16 @@ compileApp decls name arg = case name of
         emitGate (cxAt n c t)
         pure $ VWires [c, t]
       _ -> throwC (InvalidOpError ("CNOT expects 2 qubit(s), got " ++ show (length ws)))
+  "toffoli" -> do
+    ws <- expectWires "toffoli" =<< compileLeft decls arg
+    case ws of
+      [c0, c1, t] -> do
+        when (c == t) $ throwC (InvalidOpError "CNOT control and target are the same wire")
+        n <- requireWidth
+        emitGate (cxAt n c t)
+        pure $ VWires [c, t]
+      _ -> throwC (InvalidOpError ("CNOT expects 2 qubit(s), got " ++ show (length ws)))
+
   "meas" -> do
     ws <- expectWires "meas" =<< compileLeft decls arg
     case ws of

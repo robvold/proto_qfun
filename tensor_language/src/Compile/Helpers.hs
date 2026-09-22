@@ -3,6 +3,7 @@ module Compile.Helpers (
   buildDeclMap,
   at1,
   cxAt,
+  ccxAt,
   dsSelect,
   composeFull,
 ) where
@@ -35,6 +36,16 @@ cAt n op s t
       let hh = at1 n s H >: at1 n t H
        in hh >: (Id t ⊗ C (op ⊗ Id (s - t - 1)) ⊗ Id (n - s - 1)) >: hh
   | otherwise = Id n
+
+-- | Toffoli (CCX) with controls @c1@, @c2@ and target @t@.
+ccxAt :: Int -> Int -> Int -> Int -> QOp
+ccxAt n c1 c2 t =
+  let others = [i | i <- [0 .. n - 1], i `notElem` [c1, c2, t]]
+      ks = [c1, c2, t] ++ others
+      ccx = C (C X) ⊗ Id (n - 3)
+   in if ks == [0 .. n - 1]
+        then ccx
+        else Permute (invertPerm ks) >: ccx >: Permute ks -- Permute those wires to the front, apply @C (C X)@, permute back.
 
 -- | Compose full-width gates in application order (first applied first).
 composeFull :: Int -> [QOp] -> QOp
@@ -95,5 +106,6 @@ isId1 :: QOp -> Bool
 isId1 (Id 1) = True
 isId1 _ = False
 
+-- | Inverts a permutation
 invertPerm :: [Int] -> [Int]
 invertPerm ks = map snd $ sortOn fst [(k, i) | (i, k) <- zip [0 ..] ks]

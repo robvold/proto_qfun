@@ -31,6 +31,7 @@ builtins = Map.fromList
   , ("meas", TNonReversibleFunction qubit (TPrim TBit))
   , ("measure", TNonReversibleFunction (TPolymorphicVec qubit) (TPolymorphicVec (TPrim TBit)))
   , ("qinit", TNonReversibleFunction (TPrim TNat) (TPolymorphicVec qubit))
+  , ("toffoli", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
   ]
   where
     qubit = TPrim TQubit
