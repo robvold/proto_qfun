@@ -12,7 +12,7 @@ module Compile.Monad (
   flushPending,
   emitStep,
   bindName,
-  requireWidth,
+  registerWidth,
   expectWires,
   expectBits,
   expectNat,
@@ -89,9 +89,10 @@ bindName name v = do
     throwC (RebindingVariableError name)
   modify $ \s -> s {csEnv = Map.insert name v (csEnv s)}
 
--- | Require a width for the quantum register, used to check that the gate is applied to the correct number of qubits.
-requireWidth :: Comp Int
-requireWidth =
+-- | Returns the width of the current program register
+-- used to check that the gate is applied to the correct number of qubits.
+registerWidth :: Comp Int
+registerWidth =
   gets csWidth >>= \case
     Just n -> pure n
     Nothing -> throwC (InvalidOpError "gate used before qinit")
