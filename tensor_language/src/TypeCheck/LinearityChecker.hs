@@ -174,6 +174,13 @@ checkLeft (T.PAppFunctionNoArg name) =
 -- Cardinality / same space size (for <-> discipline)
 --------------------------------------------------------------------------------
 
+data SpaceSize 
+  = Discrete Integer 
+  | HilbertSpace Integer 
+  | Countable
+  | Unknown 
+  deriving (Show, Eq)
+
 -- <-> signatures: input and output must span the same space size.
 checkReversibleCardinality :: T.FunctionTypeExpression -> TC ()
 checkReversibleCardinality (T.TReversibleFunction inp out) =
