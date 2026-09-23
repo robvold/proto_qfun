@@ -8,7 +8,7 @@ import Control.Monad (unless, when)
 import Control.Monad.State (get, gets, modify, put)
 import qualified Data.Map as Map
 import Compile.Error (CompileError (..))
-import Compile.Helpers (at1, composeFull, cxAt, dsSelect)
+import Compile.Helpers (at1, composeFull, cxAt, dsSelect, ccxAt)
 import Compile.Monad
   ( Comp,
     CompState (..),
@@ -21,7 +21,7 @@ import Compile.Monad
     expectWires,
     expectBits,
     flushPending,
-    requireWidth,
+    registerWidth,
     throwC,
     unsupported,
     valueKind,
@@ -99,15 +99,11 @@ compileApp decls name arg = case name of
       _ -> throwC (InvalidOpError ("I expects 1 qubit(s), got " ++ show (length ws)))
   "S" -> gate1q (R Z (1 / 2)) arg
   "T" -> gate1q (R Z (1 / 4)) arg
-  "CNOT" -> do
-    ws <- expectWires "CNOT" =<< compileLeft decls arg
-    case ws of
-      [c, t] -> do
-        when (c == t) $ throwC (InvalidOpError "CNOT control and target are the same wire")
-        n <- requireWidth
-        emitGate (cxAt n c t)
-        pure $ VWires [c, t]
-      _ -> throwC (InvalidOpError ("CNOT expects 2 qubit(s), got " ++ show (length ws)))
+  "CNOT" -> cnot "CNOT"
+  "CX"   -> cnot "CX"
+  "toffoli" -> ccx "toffoli"
+  "CCX"     -> ccx "CCX"
+  "CCNOT"   -> ccx "CCNOT"
   "meas" -> do
     ws <- expectWires "meas" =<< compileLeft decls arg
     case ws of
@@ -126,10 +122,29 @@ compileApp decls name arg = case name of
       ws <- expectWires name =<< compileLeft decls a
       case ws of
         [w] -> do
-          n <- requireWidth
+          n <- registerWidth
           emitGate (at1 n w g)
           pure $ VWires [w]
         _ -> throwC (InvalidOpError (name ++ " expects 1 qubit(s), got " ++ show (length ws)))
+    cnot gateName = do
+      ws <- expectWires gateName =<< compileLeft decls arg
+      case ws of
+        [c, t] -> do
+          when (c == t) $ throwC (InvalidOpError $ gateName ++" control and target are the same wire")
+          n <- registerWidth
+          emitGate (cxAt n c t)
+          pure $ VWires [c, t]
+        _ -> throwC (InvalidOpError (gateName++ " expects 2 qubit(s), got " ++ show (length ws)))
+    ccx gateName = do
+      ws <- expectWires gateName =<< compileLeft decls arg
+      case ws of
+        [c0, c1, t] -> do
+          when (c0 == t || c1 == t || c0 == c1) $ throwC (InvalidOpError $ gateName ++ " control and target are the same wire")
+          n <- registerWidth
+          emitGate (ccxAt n c0 c1 t)
+          pure $ VWires [c0, c1, t]
+        _ -> throwC (InvalidOpError (gateName ++ " expects 3 qubit(s), got " ++ show (length ws)))
+
 
 withFreshEnv :: Comp a -> Comp a
 withFreshEnv m = do
@@ -274,7 +289,7 @@ ghostCompileArm decls expr = do
   val <- compileExpr decls expr
   pending <- gets csPending
   steps <- reverse <$> gets csSteps
-  n <- requireWidth
+  n <- registerWidth
   put s0
   (u, mMeas) <- harvestArm n pending steps
   pure $ CaseLeaf u mMeas val
@@ -312,7 +327,7 @@ emitDirectSumCase ctrls leaves = case leaves of
     let measured = leafMeasWires first
     unless (all ((== measured) . leafMeasWires . snd) rest) $
       unsupported "mix of measure and non-measure case arms"
-    n <- requireWidth
+    n <- registerWidth
     let table = Map.fromList [(p, leafOp l) | (p, l) <- leaves]
     case dsSelect n ctrls table of
       Left err -> throwC err
