@@ -1,4 +1,4 @@
-main :: Program
+main :: Bit[3]
 main = toffoliMeasure
 
 -- |110⟩ then Toffoli flips the target -> |111⟩

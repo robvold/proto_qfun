@@ -1,4 +1,4 @@
-main :: Program
+main :: Bit[2]
 main = bellPairMeasure
 
 -- Cannot be reversed

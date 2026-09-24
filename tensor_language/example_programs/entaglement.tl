@@ -1,4 +1,4 @@
-main :: Program
+main :: Qubit[2]
 main = createGHZ (qinit 2)
 
 -- Relies on the input being only 0, this can be solved using guards, with a error state being the other option

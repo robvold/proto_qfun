@@ -1,4 +1,4 @@
-main :: Program
+main :: Bit[2]
 main = measurementFeedForward
 
 -- Returns two equal bits

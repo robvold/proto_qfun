@@ -29,7 +29,7 @@ bellPairMeasureExpected =
   Program
     [ Decl
         { declIdentifier = "main"
-        , declType = TNonReversibleFunctionNoArg (TPrim TProgram)
+        , declType = TNonReversibleFunctionNoArg (TVec (TPrim TBit) 2)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
@@ -66,7 +66,7 @@ entanglementExpected =
   Program
     [ Decl
         { declIdentifier = "main"
-        , declType = TNonReversibleFunctionNoArg (TPrim TProgram)
+        , declType = TNonReversibleFunctionNoArg (TVec (TPrim TQubit) 2)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg

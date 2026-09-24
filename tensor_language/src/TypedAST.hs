@@ -40,12 +40,12 @@ data FunClause = FunClause
   deriving (Eq, Show)
 
 data FunctionTypeExpression
-  = TNonReversibleFunctionNoArg TypeExpr -- nullary non-reversible decl, e.g. @main :: Program@ or @f :: (Bit, Qubit)@
+  = TNonReversibleFunctionNoArg TypeExpr
   | TNonReversibleFunction TypeExpr TypeExpr
   | TReversibleFunction TypeExpr TypeExpr
   deriving (Eq, Show)
 
-data PrimType = TProgram | TNat | TBit | TQubit  
+data PrimType = TNat | TBit | TQubit  
   deriving (Eq, Show)
 
 data TypeExpr

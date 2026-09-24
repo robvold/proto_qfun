@@ -1,4 +1,4 @@
-main :: Program
+main :: (Bit, Qubit[2])
 main = caseArmLets
 
 -- Measure q0, then each arm uses the remaining pair: list-let CNOT, or a
