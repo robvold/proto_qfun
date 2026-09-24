@@ -11,7 +11,7 @@ import qualified Data.Map as Map
 import Control.Monad (when, unless)
 import Control.Monad.State (gets, modify)
 
--- Walk TypedAST after check/elab
+-- | Check linearity of a program.
 checkLinearity :: T.Program -> TC ()
 checkLinearity (T.Program decls) =
   mapM_ checkDeclLin decls
@@ -22,8 +22,8 @@ checkDeclLin decl = do
   modify $ \s -> s {inReversibleContext = rev}
   checkReversibleCardinality (T.declType decl) -- Only checks for reversible functions.
   mapM_ checkClauseLin (T.declClauses decl) -- Checks linear use of variables in all types of functions
-  -- -> with an argument: body must use some non-reversible op (else it should be <->).
-  -- Nullary -> cannot be <-> in the type language, so skip.
+
+  -- Checks that at least one non-reversible function is used in a non-reversible context.
   unless rev $
     case T.declType decl of
       T.TNonReversibleFunctionNoArg _ ->
@@ -42,7 +42,7 @@ checkClauseLin clause = do
   resetLiveState
   bindPattern (T.clauseParams clause)
   checkExpr (T.clauseRhs clause)
-  assertNoUnused
+  assertNoUnused -- Checks that all live variables are used.
 
 resetLiveState :: TC ()
 resetLiveState =
@@ -94,8 +94,8 @@ isNonReversibleFunction name = do
     orElse (Just x) _ = Just x
     orElse Nothing y = y
 
--- In a <-> body, reject non-reversible callees.
--- In a -> body, record that a non-reversible callee was used (for should-be-<-> check).
+-- In a <-> body, reject non-reversible calls.
+-- In a -> body, record that a non-reversible calls was used (for should-be-<-> check).
 checkCall :: T.Identifier -> TC ()
 checkCall name = do
   rev <- gets inReversibleContext
