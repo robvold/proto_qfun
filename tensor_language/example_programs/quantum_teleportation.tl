@@ -1,4 +1,4 @@
-main :: Program
+main :: (Bit[2], Qubit)
 main = quantumTeleport
 
 -- Quantum teleportation: transfer |ψ⟩ on q0 (Alice) to q2 (Bob) using a shared
