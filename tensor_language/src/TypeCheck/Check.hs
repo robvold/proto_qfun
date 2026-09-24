@@ -14,11 +14,12 @@ import Control.Monad.State
 checkDecl :: Decl -> TC TypedAST.Decl
 checkDecl decl = do
   let funTy = declType decl
+  funTy' <- elabFunType funTy
   clauses <- mapM (checkFunClause (declInputType funTy) (declOutputType funTy)) (declClauses decl)
   pure
     TypedAST.Decl
       { TypedAST.declIdentifier = declIdentifier decl
-      , TypedAST.declType = elabFunType funTy
+      , TypedAST.declType = funTy'
       , TypedAST.declClauses = clauses
       }
 

@@ -120,17 +120,23 @@ elabPrimType TBit = TypedAST.TBit
 elabPrimType TQubit = TypedAST.TQubit
 
 -- Map surface type expressions to TypedAST.
-elabType :: TypeExpr -> TypedAST.TypeExpr
-elabType (TPrim p) = TypedAST.TPrim (elabPrimType p)
-elabType (TVec t n) = TypedAST.TVec (elabType t) n
-elabType (TPolymorphicVec t) = TypedAST.TPolymorphicVec (elabType t)
-elabType (TTuple ts) = TypedAST.TTuple (map elabType ts)
+elabType :: TypeExpr -> TC TypedAST.TypeExpr
+elabType (TPrim p) = pure (TypedAST.TPrim (elabPrimType p))
+elabType (TVec t n)
+  | n < 0 = throwTC (NegativeVectorSizeError n)
+  | otherwise = TypedAST.TVec <$> elabType t <*> pure n
+elabType (TPolymorphicVec t) = TypedAST.TPolymorphicVec <$> elabType t
+elabType (TTuple ts) = TypedAST.TTuple <$> mapM elabType ts
 
 -- Map surface function types to TypedAST.
-elabFunType :: FunctionTypeExpression -> TypedAST.FunctionTypeExpression
+elabFunType :: FunctionTypeExpression -> TC TypedAST.FunctionTypeExpression
 elabFunType (TNonReversibleFunctionNoArg t) =
-  TypedAST.TNonReversibleFunctionNoArg (elabType t)
-elabFunType (TNonReversibleFunction i o) =
-  TypedAST.TNonReversibleFunction (elabType i) (elabType o)
-elabFunType (TReversibleFunction i o) =
-  TypedAST.TReversibleFunction (elabType i) (elabType o)
+  TypedAST.TNonReversibleFunctionNoArg <$> elabType t
+elabFunType (TNonReversibleFunction i o) = do
+  i' <- elabType i
+  o' <- elabType o
+  pure (TypedAST.TNonReversibleFunction i' o')
+elabFunType (TReversibleFunction i o) = do
+  i' <- elabType i
+  o' <- elabType o
+  pure (TypedAST.TReversibleFunction i' o')

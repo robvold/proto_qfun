@@ -11,7 +11,7 @@ import qualified Data.Map as Map
 import Control.Monad (when, unless)
 import Control.Monad.State (gets, modify)
 
--- Walk TypedAST after check/elab; all binders are linear.
+-- Walk TypedAST after check/elab
 checkLinearity :: T.Program -> TC ()
 checkLinearity (T.Program decls) =
   mapM_ checkDeclLin decls
@@ -174,11 +174,25 @@ checkLeft (T.PAppFunctionNoArg name) =
 -- Cardinality / same space size (for <-> discipline)
 --------------------------------------------------------------------------------
 
-data SpaceSize 
-  = Discrete Integer 
-  | HilbertSpace Integer 
+-- TODO: Simplify this part when potentially removing unbounded lists, and peano numbers.
+
+-- One classical factor and one quantum factor. Tuple order does not matter:
+-- factors of the same kind multiply. NoClassical / NoQuantum are identities.
+data SpaceSize
+  = Factors ClassicalFactor QuantumFactor
+  | Unit
+  | Unknown -- Temporary value, might remove later.
+  deriving (Show, Eq)
+
+data ClassicalFactor
+  = NoClassical
+  | Discrete Integer
   | Countable
-  | Unknown 
+  deriving (Show, Eq)
+
+data QuantumFactor
+  = NoQuantum
+  | HilbertSpace Integer
   deriving (Show, Eq)
 
 -- <-> signatures: input and output must span the same space size.
@@ -188,33 +202,63 @@ checkReversibleCardinality (T.TReversibleFunction inp out) =
     throwTC (ReversibleCardinalityError (show inp) (show out))
 checkReversibleCardinality _ = pure ()
 
--- | Finite inhabitant count when known.
--- Bit/Qubit = 2; Nat/Program unknown; TVec t n = |t|^n; tuples = product; poly-vec unknown.
-cardinality :: T.TypeExpr -> Maybe Integer
-cardinality (T.TPrim T.TBit) = Just 2
-cardinality (T.TPrim T.TQubit) = Just 2 -- TODO: What should it be here? 
-cardinality (T.TPrim T.TNat) = Nothing -- TODO: Find a solution for this. 
-cardinality (T.TPrim T.TProgram) = Nothing
+cardinality :: T.TypeExpr -> SpaceSize
+cardinality (T.TPrim T.TBit) = Factors (Discrete 2) NoQuantum
+cardinality (T.TPrim T.TQubit) = Factors NoClassical (HilbertSpace 2)
+cardinality (T.TPrim T.TNat) = Factors Countable NoQuantum
+cardinality (T.TPrim T.TProgram) = Unit
 cardinality (T.TVec t n)
-  | n < 0 = Nothing
-  | otherwise = fmap (^ n) (cardinality t)
-cardinality (T.TPolymorphicVec _) = Nothing -- TODO: Find a solution for this. 
-cardinality (T.TTuple ts) = product <$> traverse cardinality ts
+  | n < 0 = Unknown -- Should not happen, checked in elab.
+  | otherwise = raiseSize n (cardinality t)
+cardinality (T.TPolymorphicVec _) = Unknown -- Potentially removed type in the future.
+cardinality (T.TTuple ts) =
+  foldr mulSize (Factors NoClassical NoQuantum) (map cardinality ts)
 
--- | True when both types span the same finite space, or both are open
--- poly-vectors whose element types have the same (known) cardinality.
+-- | True when both types have the same space size.
 sameSpaceSize :: T.TypeExpr -> T.TypeExpr -> Bool
 sameSpaceSize a b =
   case (cardinality a, cardinality b) of
-    (Just n, Just m) -> n == m
-    _ -> sameOpenPolySpace a b
+    (Unknown, _) -> False
+    (_, Unknown) -> False
+    (x, y) -> x == y
 
-sameOpenPolySpace :: T.TypeExpr -> T.TypeExpr -> Bool -- TODO: Maybe just fail it instead as you don't know the length.
-sameOpenPolySpace (T.TPolymorphicVec e1) (T.TPolymorphicVec e2) =
-  case (cardinality e1, cardinality e2) of
-    (Just c1, Just c2) -> c1 == c2
-    _ -> False
-sameOpenPolySpace _ _ = False
+-- Raise a size to a vector length. n = 0 is one empty vector (size 1).
+raiseSize :: Integer -> SpaceSize -> SpaceSize
+raiseSize n _
+  | n < 0 = Unknown
+raiseSize _ Unknown = Unknown
+raiseSize _ Unit = Unknown
+raiseSize n (Factors c q) = Factors (raiseClassical n c) (raiseQuantum n q)
+  where
+    raiseClassical :: Integer -> ClassicalFactor -> ClassicalFactor
+    raiseClassical _ NoClassical = NoClassical
+    raiseClassical m (Discrete k) = Discrete (k ^ m)
+    raiseClassical 0 Countable = Discrete 1
+    raiseClassical _ Countable = Countable
+    raiseQuantum :: Integer -> QuantumFactor -> QuantumFactor
+    raiseQuantum _ NoQuantum = NoQuantum
+    raiseQuantum m (HilbertSpace d) = HilbertSpace (d ^ m)
+
+-- Multiply sizes.
+mulSize :: SpaceSize -> SpaceSize -> SpaceSize
+mulSize Unknown _ = Unknown
+mulSize _ Unknown = Unknown
+mulSize Unit _ = Unknown
+mulSize _ Unit = Unknown
+mulSize (Factors c1 q1) (Factors c2 q2) =
+  Factors (mulClassical c1 c2) (mulQuantum q1 q2)
+  where
+    mulClassical :: ClassicalFactor -> ClassicalFactor -> ClassicalFactor
+    mulClassical NoClassical x = x
+    mulClassical x NoClassical = x
+    mulClassical (Discrete a) (Discrete b) = Discrete (a * b)
+    mulClassical Countable (Discrete _) = Countable
+    mulClassical (Discrete _) Countable = Countable
+    mulClassical Countable Countable = Countable
+    mulQuantum :: QuantumFactor -> QuantumFactor -> QuantumFactor
+    mulQuantum NoQuantum x = x
+    mulQuantum x NoQuantum = x
+    mulQuantum (HilbertSpace a) (HilbertSpace b) = HilbertSpace (a * b)
 
 -- TODO: Tenk på senere
 -- Kan man duplisere klassisk data?

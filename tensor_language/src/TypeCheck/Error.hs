@@ -35,6 +35,7 @@ data TypeError
   | ShouldBeReversibleError Identifier
   | ReversibleCardinalityError String String
   | ReservedNameError Identifier ReservedNameKind
+  | NegativeVectorSizeError Integer
 
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
@@ -79,6 +80,8 @@ instance Show TypeError where
     "declaration name conflicts with constructor: " ++ name
   show (ReservedNameError name BuiltinName) =
     "declaration name conflicts with builtin: " ++ name
+  show (NegativeVectorSizeError n) =
+    "vector size must be non-negative: " ++ show n
 
 showArgumentCount :: FunctionArity -> String
 showArgumentCount NoArguments = "no arguments"
