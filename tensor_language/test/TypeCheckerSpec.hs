@@ -29,6 +29,11 @@ tests =
             case typeCheck vec0NilProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
+        , testCase "negative vector size is rejected" $
+            case typeCheck negativeVecProgram of
+              Left (NegativeVectorSizeError n) | n < 0 -> pure ()
+              Left err -> assertFailure ("expected NegativeVectorSizeError, got: " ++ show err)
+              Right _ -> assertFailure "expected negative vector size error"
         , testCase "TVec list sugar wrong length is rejected" $
             case typeCheck vec3WrongLengthProgram of
               Left (InvalidPatternError msg) ->
@@ -111,8 +116,8 @@ tests =
               Right _ -> assertFailure "expected variable used twice error"
         , testCase "reversible body cannot call measure" $
             case typeCheck reversibleCallsMeasureProgram of
-              Left (ReversibleCallError "measure") -> pure ()
-              Left err -> assertFailure ("expected ReversibleCallError measure, got: " ++ show err)
+              Left (ReversibleCallError "aux") -> pure ()
+              Left err -> assertFailure ("expected ReversibleCallError aux, got: " ++ show err)
               Right _ -> assertFailure "expected reversible call error"
         , testCase "non-reversible body may call qinit" $
             case typeCheck qinit2Program of
@@ -129,6 +134,19 @@ tests =
               Right _ -> pure ()
         , testCase "Bit[2] <-> Bit[3] has mismatched cardinality" $
             case typeCheck bit2ReversibleBadProgram of
+              Left (ReversibleCardinalityError _ _) -> pure ()
+              Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
+              Right _ -> assertFailure "expected reversible cardinality error"
+        , testCase "(Qubit, Bit) <-> (Bit, Qubit) has matching cardinality" $
+            case typeCheck qubitBitSwapProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "(Qubit, Qubit) <-> Qubit[2] has matching cardinality" $
+            case typeCheck qubitPairToVecProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "(Qubit, Bit) <-> Qubit[2] has mismatched cardinality" $
+            case typeCheck qubitBitToVecProgram of
               Left (ReversibleCardinalityError _ _) -> pure ()
               Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
               Right _ -> assertFailure "expected reversible cardinality error"
@@ -162,6 +180,22 @@ vec3ListSugarProgram =
             [ FunClause
                 { clauseParams = listPattern [PName "q0", PName "q1", PName "q2"]
                 , clauseRhs = listExpr [PName "q0", PName "q1", PName "q2"]
+                }
+            ]
+        }
+    ]
+
+-- bad :: Qubit[-1]
+negativeVecProgram :: Program
+negativeVecProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TNonReversibleFunctionNoArg (TVec qubit (-1))
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PName "q")
                 }
             ]
         }
@@ -399,18 +433,37 @@ dupQubitProgram =
         }
     ]
 
--- bad :: Qubit[2] <-> Bit[2]
--- bad qs = measure qs
+-- aux :: Qubit[1] -> Qubit[1]
+-- aux [q] = case meas q of
+--   0 -> qinit 1
+--   1 -> qinit 1
+-- bad :: Qubit[1] <-> Qubit[1]
+-- bad qs = aux qs
 reversibleCallsMeasureProgram :: Program
 reversibleCallsMeasureProgram =
   Program
     [ Decl
+        { declIdentifier = "aux"
+        , declType = TNonReversibleFunction (TVec qubit 1) (TVec qubit 1)
+        , declClauses =
+            [ FunClause
+                { clauseParams = listPattern [PName "q"]
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PApply "meas" (PName "q")))
+                      [ (PLitUnresolved 0, ELeftExpr (PApply "qinit" (PLitUnresolved 1)))
+                      , (PLitUnresolved 1, ELeftExpr (PApply "qinit" (PLitUnresolved 1)))
+                      ]
+                }
+            ]
+        }
+    , Decl
         { declIdentifier = "bad"
-        , declType = TReversibleFunction (TVec qubit 2) (TVec (TPrim TBit) 2)
+        , declType = TReversibleFunction (TVec qubit 1) (TVec qubit 1)
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "qs")
-                , clauseRhs = ELeftExpr (PApply "measure" (PName "qs"))
+                , clauseRhs = ELeftExpr (PApply "aux" (PName "qs"))
                 }
             ]
         }
@@ -445,6 +498,57 @@ bit2ReversibleOkProgram =
             [ FunClause
                 { clauseParams = listPattern [PName "b0", PName "b1"]
                 , clauseRhs = listExpr [PName "b0", PName "b1"]
+                }
+            ]
+        }
+    ]
+
+-- swap :: (Qubit, Bit) <-> (Bit, Qubit)
+-- swap (q, b) = (b, q)
+qubitBitSwapProgram :: Program
+qubitBitSwapProgram =
+  Program
+    [ Decl
+        { declIdentifier = "swap"
+        , declType = TReversibleFunction (TTuple [qubit, TPrim TBit]) (TTuple [TPrim TBit, qubit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "q", PName "b"])
+                , clauseRhs = ELeftExpr (PTuple [PName "b", PName "q"])
+                }
+            ]
+        }
+    ]
+
+-- pack :: (Qubit, Qubit) <-> Qubit[2]
+-- pack (q0, q1) = [q0, q1]
+qubitPairToVecProgram :: Program
+qubitPairToVecProgram =
+  Program
+    [ Decl
+        { declIdentifier = "pack"
+        , declType = TReversibleFunction (TTuple [qubit, qubit]) (TVec qubit 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "q0", PName "q1"])
+                , clauseRhs = listExpr [PName "q0", PName "q1"]
+                }
+            ]
+        }
+    ]
+
+-- bad :: (Qubit, Bit) <-> Qubit[2]
+-- bad (q, b) = [q, q]
+qubitBitToVecProgram :: Program
+qubitBitToVecProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction (TTuple [qubit, TPrim TBit]) (TVec qubit 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "q", PName "b"])
+                , clauseRhs = listExpr [PName "q", PName "q"]
                 }
             ]
         }
