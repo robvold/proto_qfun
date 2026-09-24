@@ -278,10 +278,6 @@ synthConsTail elemTy _ rest = do
 
 -- Check a left-expression against an expected type (also build TypedAST).
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
--- Entry point @Program@: only require the expression is well-typed at its own type.
-checkLeftExpr (TPrim TProgram) le = do
-  (_, le') <- synthLeftExpr le
-  pure le'
 -- Peano successor at Nat: fold closed Succ … Zero into LitNat.
 checkLeftExpr (TPrim TNat) (PApply "Succ" arg) =
   checkLeftExpr (TPrim TNat) arg >>= succNat

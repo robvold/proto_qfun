@@ -180,7 +180,6 @@ checkLeft (T.PAppFunctionNoArg name) =
 -- factors of the same kind multiply. NoClassical / NoQuantum are identities.
 data SpaceSize
   = Factors ClassicalFactor QuantumFactor
-  | Unit
   | Unknown -- Temporary value, might remove later.
   deriving (Show, Eq)
 
@@ -206,7 +205,6 @@ cardinality :: T.TypeExpr -> SpaceSize
 cardinality (T.TPrim T.TBit) = Factors (Discrete 2) NoQuantum
 cardinality (T.TPrim T.TQubit) = Factors NoClassical (HilbertSpace 2)
 cardinality (T.TPrim T.TNat) = Factors Countable NoQuantum
-cardinality (T.TPrim T.TProgram) = Unit
 cardinality (T.TVec t n)
   | n < 0 = Unknown -- Should not happen, checked in elab.
   | otherwise = raiseSize n (cardinality t)
@@ -227,7 +225,6 @@ raiseSize :: Integer -> SpaceSize -> SpaceSize
 raiseSize n _
   | n < 0 = Unknown
 raiseSize _ Unknown = Unknown
-raiseSize _ Unit = Unknown
 raiseSize n (Factors c q) = Factors (raiseClassical n c) (raiseQuantum n q)
   where
     raiseClassical :: Integer -> ClassicalFactor -> ClassicalFactor
@@ -243,8 +240,6 @@ raiseSize n (Factors c q) = Factors (raiseClassical n c) (raiseQuantum n q)
 mulSize :: SpaceSize -> SpaceSize -> SpaceSize
 mulSize Unknown _ = Unknown
 mulSize _ Unknown = Unknown
-mulSize Unit _ = Unknown
-mulSize _ Unit = Unknown
 mulSize (Factors c1 q1) (Factors c2 q2) =
   Factors (mulClassical c1 c2) (mulQuantum q1 q2)
   where

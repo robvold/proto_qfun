@@ -129,7 +129,6 @@ pTypeAtomSimple :: Parser TypeExpr
 pTypeAtomSimple = do
   name <- lIdentifier
   t <- case name of
-    "Program" -> pure (TPrim TProgram)
     "Nat" -> pure (TPrim TNat)
     "Bit" -> pure (TPrim TBit)
     "Qubit" -> pure (TPrim TQubit)

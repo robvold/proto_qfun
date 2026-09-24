@@ -114,7 +114,6 @@ compatibleType expected actual
 
 -- Map surface prim types to TypedAST prim types.
 elabPrimType :: PrimType -> TypedAST.PrimType
-elabPrimType TProgram = TypedAST.TProgram
 elabPrimType TNat = TypedAST.TNat
 elabPrimType TBit = TypedAST.TBit
 elabPrimType TQubit = TypedAST.TQubit
