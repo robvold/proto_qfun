@@ -1,4 +1,4 @@
-# Revision history for tensor-language
+# Revision history for proto-qfun
 
 ## 0.1.0.0 -- YYYY-mm-dd
 

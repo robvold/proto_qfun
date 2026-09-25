@@ -1,4 +1,4 @@
--- | Lower typed tensor-language programs to HQP.
+-- | Lower typed Proto QFun programs to HQP.
 module Compiler (
   compile,
   CompileError (..),

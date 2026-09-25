@@ -23,7 +23,7 @@ for file in "${files[@]}"; do
   esac
   echo "=== $file ==="
   err="$(mktemp)"
-  if cabal run -v0 tensor-language -- "$file" 2>"$err"; then
+  if cabal run -v0 proto-qfun -- "$file" 2>"$err"; then
     if [[ -s "$err" ]]; then
       cat "$err" >&2
       echo "FAIL"
