@@ -21,4 +21,17 @@ cabal.project.local
 cabal.project.local~
 .HTF/
 .ghc.environment.*
-.zip
+
+/build
+/build/*
+*.sh
+
+# Project specific:
+.cursor/*
+rfun-interp/
+atpl25-pub/
+docs/
+thesis/*
+thesis/
+sat/*
+sat/
