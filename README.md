@@ -6,7 +6,7 @@ This is a language heavily inspired by RFun, but with Quantum gates as a part of
 Compile and evaluate a program (starts in the all-zero state):
 
 ```bash
-cabal run tensor-language -- example_programs/bell_pair_measure.tl
+cabal run proto-qfun -- example_programs/bell_pair_measure.tl
 ```
 
 Prints measurement bits, e.g. `outcomes: 0 0`.
@@ -14,7 +14,7 @@ Prints measurement bits, e.g. `outcomes: 0 0`.
 Dump the compiled HQP IR instead of running it:
 
 ```bash
-cabal run tensor-language -- --print example_programs/entaglement.tl
+cabal run proto-qfun -- --print example_programs/entaglement.tl
 ```
 
 Run all example programs (eval):
