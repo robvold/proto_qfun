@@ -30,8 +30,8 @@ builtins = Map.fromList
   , ("CNOT", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
   , ("CX", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
   , ("meas", TNonReversibleFunction qubit (TPrim TBit))
-  , ("measure", TNonReversibleFunction (TPolymorphicVec qubit) (TPolymorphicVec (TPrim TBit)))
-  , ("qinit", TNonReversibleFunction (TPrim TNat) (TPolymorphicVec qubit))
+  , ("measure", TNonReversibleFunction (TVec qubit 1) (TVec (TPrim TBit) 1))
+  , ("qinit", TNonReversibleFunction (TPrim TNat) (TVec qubit 1))
   , ("toffoli", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
   , ("CCX", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
   , ("CCNOT", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
@@ -98,19 +98,7 @@ requireCompatible expected actual
       throwTC (TypeMismatchError expected actual)
 
 compatibleType :: TypeExpr -> TypeExpr -> Bool
-compatibleType expected actual
-  | expected == actual =
-      True
-  | TVec e _ <- expected -- TODO: List is accepted as a fixed-sized vector. This is a temporary fix. 
-  , TPolymorphicVec e' <- actual
-  , e == e' =
-      True
-  | TPolymorphicVec e <- expected
-  , TVec e' _ <- actual
-  , e == e' =
-      True
-  | otherwise =
-      False
+compatibleType expected actual = expected == actual
 
 -- Map surface prim types to TypedAST prim types.
 elabPrimType :: PrimType -> TypedAST.PrimType
@@ -124,7 +112,6 @@ elabType (TPrim p) = pure (TypedAST.TPrim (elabPrimType p))
 elabType (TVec t n)
   | n < 0 = throwTC (NegativeVectorSizeError n)
   | otherwise = TypedAST.TVec <$> elabType t <*> pure n
-elabType (TPolymorphicVec t) = TypedAST.TPolymorphicVec <$> elabType t
 elabType (TTuple ts) = TypedAST.TTuple <$> mapM elabType ts
 
 -- Map surface function types to TypedAST.

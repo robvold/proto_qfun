@@ -51,7 +51,6 @@ data PrimType = TNat | TBit | TQubit
 data TypeExpr
   = TPrim PrimType  
   | TVec TypeExpr Integer
-  | TPolymorphicVec TypeExpr
   | TTuple [TypeExpr] -- Tuple type constructor, e.g. (Int, Int)
  deriving  (Eq, Show)
 

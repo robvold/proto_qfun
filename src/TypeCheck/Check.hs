@@ -126,15 +126,6 @@ bindLeftPattern (TVec elemTy n) (PCons p ps)
       throwTC (InvalidPatternError "cons pattern has wrong length for vector type")
 bindLeftPattern (TVec _ _) _ =
   throwTC (InvalidPatternError "expected a list pattern for vector type")
--- Polymorphic vectors: open length (Qubit[]); tail stays polymorphic.
-bindLeftPattern (TPolymorphicVec _) PNil =
-  pure TypedAST.PNil
-bindLeftPattern (TPolymorphicVec elemTy) (PCons p ps) = do
-  p' <- bindLeftPattern elemTy p
-  ps' <- bindLeftPattern (TPolymorphicVec elemTy) ps
-  pure (TypedAST.PCons p' ps')
-bindLeftPattern (TPolymorphicVec _) _ =
-  throwTC (InvalidPatternError "expected a list pattern for polymorphic vector type")
 -- List patterns at non-vector types.
 bindLeftPattern _ (PCons _ _) =
   throwTC (InvalidPatternError "list pattern used at non-vector type")
@@ -326,13 +317,6 @@ checkLeftExpr (TVec elemTy n) (PCons e es)
       pure (TypedAST.PCons e' es')
   | otherwise =
       throwTC (FunctionArgumentTypeError "cons expression has wrong length for vector type")
--- Polymorphic vectors.
-checkLeftExpr (TPolymorphicVec _) PNil =
-  pure TypedAST.PNil
-checkLeftExpr (TPolymorphicVec elemTy) (PCons e es) = do
-  e' <- checkLeftExpr elemTy e
-  es' <- checkLeftExpr (TPolymorphicVec elemTy) es
-  pure (TypedAST.PCons e' es')
 -- List at non-vector type / wrong shape for vector expected type.
 checkLeftExpr expected (PCons _ _) =
   throwTC (FunctionArgumentTypeError ("list expression used at non-vector type: " ++ show expected))

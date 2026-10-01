@@ -208,7 +208,6 @@ cardinality (T.TPrim T.TNat) = Factors Countable NoQuantum
 cardinality (T.TVec t n)
   | n < 0 = Unknown -- Should not happen, checked in elab.
   | otherwise = raiseSize n (cardinality t)
-cardinality (T.TPolymorphicVec _) = Unknown -- Potentially removed type in the future.
 cardinality (T.TTuple ts) =
   foldr mulSize (Factors NoClassical NoQuantum) (map cardinality ts)
 
