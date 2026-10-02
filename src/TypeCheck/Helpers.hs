@@ -30,6 +30,7 @@ builtins = Map.fromList
   , ("CNOT", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
   , ("CX", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
   , ("meas", TNonReversibleFunction qubit (TPrim TBit))
+  -- Sizes are filled in at the call
   , ("measure", TNonReversibleFunction (TVec qubit 1) (TVec (TPrim TBit) 1))
   , ("qinit", TNonReversibleFunction (TPrim TNat) (TVec qubit 1))
   , ("toffoli", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
@@ -88,17 +89,14 @@ succNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
 succNat _ =
   throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 
--- Exact match, or sized <-> polymorphic vector with the same element type.
--- TVec e n should never accept TPolymorphicVec — length must be known at the call site, but this is a temporary fix.
+-- Types must match exactly, including vector length.
 requireCompatible :: TypeExpr -> TypeExpr -> TC ()
 requireCompatible expected actual
-  | compatibleType expected actual =
+  | expected == actual =
       pure ()
   | otherwise =
       throwTC (TypeMismatchError expected actual)
 
-compatibleType :: TypeExpr -> TypeExpr -> Bool
-compatibleType expected actual = expected == actual
 
 -- Map surface prim types to TypedAST prim types.
 elabPrimType :: PrimType -> TypedAST.PrimType

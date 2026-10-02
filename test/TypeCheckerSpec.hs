@@ -62,6 +62,11 @@ tests =
                         pure ()
                   other ->
                     assertFailure ("expected qinit (LitNat 2), got: " ++ show other)
+        , testCase "qinit 2 is rejected at Qubit[3]" $
+            case typeCheck qinit2WrongSizeProgram of
+              Left (TypeMismatchError _ _) -> pure ()
+              Left err -> assertFailure ("expected TypeMismatchError, got: " ++ show err)
+              Right _ -> assertFailure "expected qinit 2 to be rejected at Qubit[3]"
         , testCase "TVec RHS wrong length is rejected" $
             case typeCheck vec3RhsWrongLengthProgram of
               Left (FunctionArgumentTypeError msg) ->
@@ -252,14 +257,31 @@ bitLit0Program =
         }
     ]
 
--- f :: Qubit[]
+-- f :: Qubit[2]
 -- f = qinit 2
 qinit2Program :: Program
 qinit2Program =
   Program
     [ Decl
         { declIdentifier = "f"
-        , declType = TNonReversibleFunctionNoArg (TPolymorphicVec qubit)
+        , declType = TNonReversibleFunctionNoArg (TVec qubit 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PApply "qinit" (PLitUnresolved 2))
+                }
+            ]
+        }
+    ]
+
+-- f :: Qubit[3]
+-- f = qinit 2
+qinit2WrongSizeProgram :: Program
+qinit2WrongSizeProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TVec qubit 3)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg

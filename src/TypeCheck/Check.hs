@@ -7,7 +7,7 @@ import qualified TypedAST as TypedAST
 import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, isConstructorName)
 import TypeCheck.Error (FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
-import Types (Bit (..), intToNat)
+import Types (Bit (..), intToNat, natToInt)
 import qualified Data.Map as Map
 import Control.Monad.State
 
@@ -253,18 +253,15 @@ synthLeftExpr (PCons e es) = do
   (ty, es') <- synthConsTail elemTy 1 es
   pure (ty, TypedAST.PCons e' es')
 
--- Finish synthesizing a cons list (proper → TVec; improper → TPolymorphicVec).
-synthConsTail :: TypeExpr -> Integer -> LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr) 
+synthConsTail :: TypeExpr -> Integer -> LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 synthConsTail elemTy n PNil =
   pure (TVec elemTy n, TypedAST.PNil)
 synthConsTail elemTy n (PCons e es) = do
   e' <- checkLeftExpr elemTy e
   (ty, es') <- synthConsTail elemTy (n + 1) es
   pure (ty, TypedAST.PCons e' es')
-synthConsTail elemTy _ rest = do
-  (restTy, rest') <- synthLeftExpr rest
-  requireCompatible (TPolymorphicVec elemTy) restTy
-  pure (TPolymorphicVec elemTy, rest')
+synthConsTail _ _ _ =
+  throwTC (CannotSynthesizeError "open list tail")
 
 
 -- Check a left-expression against an expected type (also build TypedAST).
@@ -332,6 +329,17 @@ checkCall expected name mArg = do
 
 -- Type-check a call; return result type and TypedAST app node.
 checkCallResult :: Identifier -> Maybe LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
+checkCallResult "qinit" (Just arg) = do
+  arg' <- checkLeftExpr (TPrim TNat) arg
+  n <- expectClosedNat arg'
+  pure (TVec (TPrim TQubit) n, TypedAST.PAppFunction "qinit" arg')
+checkCallResult "measure" (Just arg) = do
+  (argTy, arg') <- synthLeftExpr arg
+  case argTy of
+    TVec (TPrim TQubit) n ->
+      pure (TVec (TPrim TBit) n, TypedAST.PAppFunction "measure" arg')
+    _ ->
+      throwTC (FunctionArgumentTypeError "measure expects a qubit vector")
 checkCallResult name mArg = do
   mFun <- lookupFunction name
   case mFun of
@@ -353,4 +361,10 @@ checkCallResult name mArg = do
           throwTC (FunctionArityError name OneArgument NoArguments)
         (TReversibleFunction _ _, Nothing) ->
           throwTC (FunctionArityError name OneArgument NoArguments)
+
+expectClosedNat :: TypedAST.LeftExpr -> TC Integer
+expectClosedNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
+  pure (fromIntegral (natToInt nat))
+expectClosedNat _ =
+  throwTC (FunctionArgumentTypeError "qinit size must be a closed Nat number")
 
