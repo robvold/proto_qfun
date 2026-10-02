@@ -260,8 +260,14 @@ synthConsTail elemTy n (PCons e es) = do
   e' <- checkLeftExpr elemTy e
   (ty, es') <- synthConsTail elemTy (n + 1) es
   pure (ty, TypedAST.PCons e' es')
-synthConsTail _ _ _ =
-  throwTC (CannotSynthesizeError "open list tail")
+-- The tail is a vector, and each cons in front adds one to its length.
+synthConsTail elemTy n rest = do
+  (restTy, rest') <- synthLeftExpr rest
+  case restTy of
+    TVec e k | e == elemTy ->
+      pure (TVec elemTy (n + k), rest')
+    _ ->
+      throwTC (CannotSynthesizeError "list tail must be a vector of the same element type")
 
 
 -- Check a left-expression against an expected type (also build TypedAST).
