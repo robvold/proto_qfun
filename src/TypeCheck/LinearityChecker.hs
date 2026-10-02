@@ -174,13 +174,10 @@ checkLeft (T.PAppFunctionNoArg name) =
 -- Cardinality / same space size (for <-> discipline)
 --------------------------------------------------------------------------------
 
--- TODO: Simplify this part when potentially removing unbounded lists, and peano numbers.
+-- TODO: Simplify this part when potentially removing peano numbers.
 
--- One classical factor and one quantum factor. Tuple order does not matter:
--- factors of the same kind multiply. NoClassical / NoQuantum are identities.
-data SpaceSize
-  = Factors ClassicalFactor QuantumFactor
-  | Unknown -- Temporary value, might remove later.
+-- One classical factor and one quantum factor.
+data SpaceSize = Factors ClassicalFactor QuantumFactor
   deriving (Show, Eq)
 
 data ClassicalFactor
@@ -197,7 +194,7 @@ data QuantumFactor
 -- <-> signatures: input and output must span the same space size.
 checkReversibleCardinality :: T.FunctionTypeExpression -> TC ()
 checkReversibleCardinality (T.TReversibleFunction inp out) =
-  unless (sameSpaceSize inp out) $
+  unless (cardinality inp == cardinality out) $
     throwTC (ReversibleCardinalityError (show inp) (show out))
 checkReversibleCardinality _ = pure ()
 
@@ -205,26 +202,13 @@ cardinality :: T.TypeExpr -> SpaceSize
 cardinality (T.TPrim T.TBit) = Factors (Discrete 2) NoQuantum
 cardinality (T.TPrim T.TQubit) = Factors NoClassical (HilbertSpace 2)
 cardinality (T.TPrim T.TNat) = Factors Countable NoQuantum
-cardinality (T.TVec t n)
-  | n < 0 = Unknown -- Should not happen, checked in elab.
-  | otherwise = raiseSize n (cardinality t)
-cardinality (T.TPolymorphicVec _) = Unknown -- Potentially removed type in the future.
+cardinality (T.TVec t n) = raiseSize n (cardinality t)
 cardinality (T.TTuple ts) =
   foldr mulSize (Factors NoClassical NoQuantum) (map cardinality ts)
 
--- | True when both types have the same space size.
-sameSpaceSize :: T.TypeExpr -> T.TypeExpr -> Bool
-sameSpaceSize a b =
-  case (cardinality a, cardinality b) of
-    (Unknown, _) -> False
-    (_, Unknown) -> False
-    (x, y) -> x == y
 
 -- Raise a size to a vector length. n = 0 is one empty vector (size 1).
 raiseSize :: Integer -> SpaceSize -> SpaceSize
-raiseSize n _
-  | n < 0 = Unknown
-raiseSize _ Unknown = Unknown
 raiseSize n (Factors c q) = Factors (raiseClassical n c) (raiseQuantum n q)
   where
     raiseClassical :: Integer -> ClassicalFactor -> ClassicalFactor
@@ -238,8 +222,6 @@ raiseSize n (Factors c q) = Factors (raiseClassical n c) (raiseQuantum n q)
 
 -- Multiply sizes.
 mulSize :: SpaceSize -> SpaceSize -> SpaceSize
-mulSize Unknown _ = Unknown
-mulSize _ Unknown = Unknown
 mulSize (Factors c1 q1) (Factors c2 q2) =
   Factors (mulClassical c1 c2) (mulQuantum q1 q2)
   where

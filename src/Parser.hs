@@ -134,8 +134,7 @@ pTypeAtomSimple = do
     "Qubit" -> pure (TPrim TQubit)
     _ -> fail $ "unknown type: " ++ name
   choice
-    [ try $ TVec t <$> brackets lInteger,
-      try $ TPolymorphicVec t <$ brackets (pure ()),
+    [ TVec t <$> brackets lInteger,
       pure t
     ]
 

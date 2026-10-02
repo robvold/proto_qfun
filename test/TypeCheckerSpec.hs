@@ -62,6 +62,15 @@ tests =
                         pure ()
                   other ->
                     assertFailure ("expected qinit (LitNat 2), got: " ++ show other)
+        , testCase "qinit 2 is rejected at Qubit[3]" $
+            case typeCheck qinit2WrongSizeProgram of
+              Left (TypeMismatchError _ _) -> pure ()
+              Left err -> assertFailure ("expected TypeMismatchError, got: " ++ show err)
+              Right _ -> assertFailure "expected qinit 2 to be rejected at Qubit[3]"
+        , testCase "let cons onto a vector tail synthesizes Qubit[4]" $
+            case typeCheck consTailLetProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
         , testCase "TVec RHS wrong length is rejected" $
             case typeCheck vec3RhsWrongLengthProgram of
               Left (FunctionArgumentTypeError msg) ->
@@ -252,14 +261,31 @@ bitLit0Program =
         }
     ]
 
--- f :: Qubit[]
+-- f :: Qubit[2]
 -- f = qinit 2
 qinit2Program :: Program
 qinit2Program =
   Program
     [ Decl
         { declIdentifier = "f"
-        , declType = TNonReversibleFunctionNoArg (TPolymorphicVec qubit)
+        , declType = TNonReversibleFunctionNoArg (TVec qubit 2)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PNoArg
+                , clauseRhs = ELeftExpr (PApply "qinit" (PLitUnresolved 2))
+                }
+            ]
+        }
+    ]
+
+-- f :: Qubit[3]
+-- f = qinit 2
+qinit2WrongSizeProgram :: Program
+qinit2WrongSizeProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TNonReversibleFunctionNoArg (TVec qubit 3)
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
@@ -515,6 +541,30 @@ qubitBitSwapProgram =
             [ FunClause
                 { clauseParams = PLeftExpr (PTuple [PName "q", PName "b"])
                 , clauseRhs = ELeftExpr (PTuple [PName "b", PName "q"])
+                }
+            ]
+        }
+    ]
+
+-- onFirstTwo :: (Qubit, Qubit, Qubit[2]) <-> Qubit[4]
+-- onFirstTwo (q0, q1, qs) =
+--   let out = q0 : q1 : qs in out
+consTailLetProgram :: Program
+consTailLetProgram =
+  Program
+    [ Decl
+        { declIdentifier = "onFirstTwo"
+        , declType = TReversibleFunction (TTuple [qubit, qubit, TVec qubit 2]) (TVec qubit 4)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "q0", PName "q1", PName "qs"])
+                , clauseRhs =
+                    ELet
+                      [ ( PName "out"
+                        , ELeftExpr (PCons (PName "q0") (PCons (PName "q1") (PName "qs")))
+                        )
+                      ]
+                      (ELeftExpr (PName "out"))
                 }
             ]
         }

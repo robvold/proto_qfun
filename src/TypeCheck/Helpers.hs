@@ -30,8 +30,9 @@ builtins = Map.fromList
   , ("CNOT", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
   , ("CX", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
   , ("meas", TNonReversibleFunction qubit (TPrim TBit))
-  , ("measure", TNonReversibleFunction (TPolymorphicVec qubit) (TPolymorphicVec (TPrim TBit)))
-  , ("qinit", TNonReversibleFunction (TPrim TNat) (TPolymorphicVec qubit))
+  -- Sizes are filled in at the call
+  , ("measure", TNonReversibleFunction (TVec qubit 1) (TVec (TPrim TBit) 1))
+  , ("qinit", TNonReversibleFunction (TPrim TNat) (TVec qubit 1))
   , ("toffoli", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
   , ("CCX", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
   , ("CCNOT", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
@@ -88,29 +89,14 @@ succNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
 succNat _ =
   throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 
--- Exact match, or sized <-> polymorphic vector with the same element type.
--- TVec e n should never accept TPolymorphicVec — length must be known at the call site, but this is a temporary fix.
+-- Types must match exactly, including vector length.
 requireCompatible :: TypeExpr -> TypeExpr -> TC ()
 requireCompatible expected actual
-  | compatibleType expected actual =
+  | expected == actual =
       pure ()
   | otherwise =
       throwTC (TypeMismatchError expected actual)
 
-compatibleType :: TypeExpr -> TypeExpr -> Bool
-compatibleType expected actual
-  | expected == actual =
-      True
-  | TVec e _ <- expected -- TODO: List is accepted as a fixed-sized vector. This is a temporary fix. 
-  , TPolymorphicVec e' <- actual
-  , e == e' =
-      True
-  | TPolymorphicVec e <- expected
-  , TVec e' _ <- actual
-  , e == e' =
-      True
-  | otherwise =
-      False
 
 -- Map surface prim types to TypedAST prim types.
 elabPrimType :: PrimType -> TypedAST.PrimType
@@ -124,7 +110,6 @@ elabType (TPrim p) = pure (TypedAST.TPrim (elabPrimType p))
 elabType (TVec t n)
   | n < 0 = throwTC (NegativeVectorSizeError n)
   | otherwise = TypedAST.TVec <$> elabType t <*> pure n
-elabType (TPolymorphicVec t) = TypedAST.TPolymorphicVec <$> elabType t
 elabType (TTuple ts) = TypedAST.TTuple <$> mapM elabType ts
 
 -- Map surface function types to TypedAST.
