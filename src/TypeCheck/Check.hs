@@ -333,7 +333,7 @@ checkCall expected name mArg = do
   requireCompatible expected out
   pure le'
 
--- Type-check a call; return result type and TypedAST app node.
+-- Type-check a call
 checkCallResult :: Identifier -> Maybe LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 checkCallResult "qinit" (Just arg) = do
   arg' <- checkLeftExpr (TPrim TNat) arg

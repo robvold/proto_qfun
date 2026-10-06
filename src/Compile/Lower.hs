@@ -182,7 +182,7 @@ measureWires ws = do
   pure $ VBits ws
 
 ------------------------------------------------------------------------
--- Bit-case → DirectSum (Select)
+-- Bit-case -> DirectSum (Select)
 ------------------------------------------------------------------------
 data CaseLeaf = CaseLeaf
   { leafOp :: QOp -- full-width arm unitary
