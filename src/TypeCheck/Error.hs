@@ -36,6 +36,8 @@ data TypeError
   | ReversibleCardinalityError String String
   | ReservedNameError Identifier ReservedNameKind
   | NegativeVectorSizeError Integer
+  | InexhaustiveArms
+  | OverlappingArms
 
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
@@ -82,6 +84,10 @@ instance Show TypeError where
     "declaration name conflicts with builtin: " ++ name
   show (NegativeVectorSizeError n) =
     "vector size must be non-negative: " ++ show n
+  show InexhaustiveArms =
+    "patterns are not exhaustive"
+  show OverlappingArms =
+    "patterns overlap"
 
 showArgumentCount :: FunctionArity -> String
 showArgumentCount NoArguments = "no arguments"
