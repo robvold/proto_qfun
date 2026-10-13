@@ -276,24 +276,42 @@ checkDeclExhaustive decl =
 -- This function checks pattern exhaustiveness and orthogonality
 checkPatternExhaustive :: [T.Pattern] -> TC ()
 checkPatternExhaustive pats =
+  -- potetial annen algo:
+  -- Check pattern element vis, leg dette i en ny liste og sjekk at alle elementene er unike.
   case traverse bitPattern pats of
-    Just (p0 : rest) ->
-        let paths = p0 : rest
-            k = length p0
-            unique = nub paths
-         in if any ((/= k) . length) paths
-              then throwTC InexhaustiveArms
-              else do
-                when (length unique < length paths) $
-                  throwTC OverlappingArms
-                unless (length unique == 2 ^ k) $
-                  throwTC InexhaustiveArms
-    _ ->
-      when (or [overlaps a b | (a, bs) <- picks pats, b <- bs]) $
-        throwTC OverlappingArms
+    Just lst -> do
+      let lens = map length lst
+          l0 = head lens
+      when (any (/= l0) lens) $
+        throwTC (NonEqualArmLengths lens)
+      rejectSame lst
+    Nothing ->
+      rejectSame pats
   where
-    picks [] = []
-    picks (y : ys) = (y, ys) : picks ys
+    -- Same value twice means the arms are not orthogonal.
+    rejectSame xs = -- xs is a list of patterns in list format
+      when (length (nub xs) < length xs) $
+        throwTC OverlappingArms
+ 
+
+  -- case traverse bitPattern pats of
+  --   Just (p0 : rest) ->
+  --       let paths = p0 : rest
+  --           k = length p0
+  --           unique = nub paths
+  --        in if any ((/= k) . length) paths
+  --             then throwTC InexhaustiveArms
+  --             else do
+  --               when (length unique < length paths) $
+  --                 throwTC OverlappingArms
+  --               unless (length unique == 2 ^ k) $
+  --                 throwTC InexhaustiveArms
+  --   _ ->
+  --     when (or [overlaps a b | (a, bs) <- picks pats, b <- bs]) $
+  --       throwTC OverlappingArms
+  -- where
+  --   picks [] = []
+  --   picks (y : ys) = (y, ys) : picks ys
 
 bitPattern :: T.Pattern -> Maybe [Bool]
 bitPattern (T.PLeftExpr le) = bitPath le
@@ -305,17 +323,18 @@ bitPath T.PNil = Just []
 bitPath (T.PCons a b) = (++) <$> bitPath a <*> bitPath b
 bitPath _ = Nothing
 
-overlaps :: T.Pattern -> T.Pattern -> Bool
-overlaps T.PNoArg T.PNoArg = True
-overlaps (T.PLeftExpr a) (T.PLeftExpr b) = overlapsLeft a b
-overlaps _ _ = False
+-- These might not have the bahavior I want
+-- overlaps :: T.Pattern -> T.Pattern -> Bool
+-- overlaps T.PNoArg T.PNoArg = True
+-- overlaps (T.PLeftExpr a) (T.PLeftExpr b) = overlapsLeft a b
+-- overlaps _ _ = False
 
-overlapsLeft :: T.LeftExpr -> T.LeftExpr -> Bool
-overlapsLeft (T.PVar _) _ = True
-overlapsLeft _ (T.PVar _) = True
-overlapsLeft (T.PDataType d1) (T.PDataType d2) = d1 == d2
-overlapsLeft (T.PCons a b) (T.PCons c d) = overlapsLeft a c && overlapsLeft b d
-overlapsLeft T.PNil T.PNil = True
-overlapsLeft (T.PTuple xs) (T.PTuple ys) =
-  length xs == length ys && and (zipWith overlapsLeft xs ys)
-overlapsLeft _ _ = False
+-- overlapsLeft :: T.LeftExpr -> T.LeftExpr -> Bool
+-- overlapsLeft (T.PVar _) _ = True
+-- overlapsLeft _ (T.PVar _) = True
+-- overlapsLeft (T.PDataType d1) (T.PDataType d2) = d1 == d2
+-- overlapsLeft (T.PCons a b) (T.PCons c d) = overlapsLeft a c && overlapsLeft b d
+-- overlapsLeft T.PNil T.PNil = True
+-- overlapsLeft (T.PTuple xs) (T.PTuple ys) =
+--   length xs == length ys && and (zipWith overlapsLeft xs ys)
+-- overlapsLeft _ _ = False

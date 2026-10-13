@@ -38,6 +38,7 @@ data TypeError
   | NegativeVectorSizeError Integer
   | InexhaustiveArms
   | OverlappingArms
+  | NonEqualArmLengths [Int]
 
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
@@ -88,7 +89,9 @@ instance Show TypeError where
     "patterns are not exhaustive"
   show OverlappingArms =
     "patterns overlap"
-
+  show (NonEqualArmLengths lengths) =
+    "patterns have non-equal lengths: " ++ intercalate ", " (map show lengths)
+    
 showArgumentCount :: FunctionArity -> String
 showArgumentCount NoArguments = "no arguments"
 showArgumentCount OneArgument = "1 argument"
