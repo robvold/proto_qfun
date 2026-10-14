@@ -4,7 +4,7 @@ module TypeCheck.LinearityChecker (
 
 import qualified TypedAST as T
 import AST (FunctionTypeExpression (..))
-import TypeCheck.Error (TypeError (..))
+import TypeCheck.Error (TypeError (..), FunctionArity (..))
 import TypeCheck.Helpers (builtins)
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import qualified Data.Map as Map
@@ -268,6 +268,11 @@ mulSize (Factors c1 q1) (Factors c2 q2) =
 -- f 0: qs = 1 : qs
 -- f 1: qs = 0 : qs
 
+-- This should typecheck
+-- f :: Bit[4] <-> Bit[4]
+-- f 0 : b1 : bs = 0 : b1 : bs
+-- f 1 : b1 : bs = 1 : (not b1) : bs
+
 
 -- potetial annen algo:
 -- Check pattern element vis, leg dette i en ny liste og sjekk at alle elementene er unike.
@@ -276,87 +281,118 @@ mulSize (Factors c1 q1) (Factors c2 q2) =
 -- TODO: Rename function to a more descriptive name
 checkDeclExhaustive :: T.Decl -> TC ()
 checkDeclExhaustive decl =
-  checkPatternExhaustive (inputBitWidth (T.declType decl)) pats
+  checkPatternExhaustive inType patternList
   where
-    pats = map T.clauseParams (T.declClauses decl)
+    patternList = map T.clauseParams (T.declClauses decl)
+    inType = inputType (T.declType decl)
 
--- Width of a Bit or Bit[n] input
-inputBitWidth :: T.FunctionTypeExpression -> Maybe Integer
-inputBitWidth (T.TReversibleFunction t _) = bitWidth t
-inputBitWidth (T.TNonReversibleFunction t _) = bitWidth t
-inputBitWidth (T.TNonReversibleFunctionNoArg _) = Nothing
+-- Input type of a -> or <-> declaration. Nullary decls have none.
+inputType :: T.FunctionTypeExpression -> Maybe T.TypeExpr
+inputType (T.TReversibleFunction t _) = Just t
+inputType (T.TNonReversibleFunction t _) = Just t
+inputType (T.TNonReversibleFunctionNoArg _) = Nothing
 
+-- Total classical bits. Qubits and other fields contribute nothing.
 bitWidth :: T.TypeExpr -> Maybe Integer
-bitWidth (T.TPrim T.TBit) = Just 1
-bitWidth (T.TVec (T.TPrim T.TBit) n) = Just n
-bitWidth _ = Nothing
+bitWidth t = if bitCount t == 0 then Nothing else Just (bitCount t)
+
+bitCount :: T.TypeExpr -> Integer
+bitCount (T.TPrim T.TBit) = 1
+bitCount (T.TVec (T.TPrim T.TBit) n) = n
+bitCount (T.TTuple ts) = sum (map bitCount ts)
+bitCount _ = 0
 
 -- This function checks pattern exhaustiveness and orthogonality
-checkPatternExhaustive :: Maybe Integer -> [T.Pattern] -> TC ()
-checkPatternExhaustive mBitWidth pats =
-  case mBitWidth of
-    Just bitWidthNumber ->
-      let mbitPrefixes = traverse bitArm pats
-      in case mbitPrefixes of
-        Just arms -> checkBitArms bitWidthNumber arms
-        Nothing -> rejectSame pats
-    Nothing ->
-      rejectSame pats
+checkPatternExhaustive :: Maybe T.TypeExpr -> [T.Pattern] -> TC ()
+checkPatternExhaustive mInput pats =
+  case mInput of
+    Just ty
+      | Just bitWidthNumber <- bitWidth ty ->
+          case traverse (bitArm ty) pats of
+            Just arms -> checkBitArms bitWidthNumber arms
+            Nothing -> rejectSame pats
+    _ ->
+      throwTC (FunctionArityError "checkPatternExhaustive" NoArguments OneArgument)
   where
+    -- Fallback when the arms are not bit patterns.
     rejectSame patternList =
       when (length (nub patternList) < length patternList) $
         throwTC OverlappingArms
 
 -- 0:qs on Bit[2] covers [0,0] and [0,1].
+-- armSpan already rejects a mask whose length is not the bit width.
 checkBitArms :: Integer -> [BitPrefix] -> TC ()
 checkBitArms bitWidthNum arms = do
-  lens <- mapM (armSpan bitWidthNum) arms
-  if any (/= bitWidthNum) lens
-    then throwTC (NonEqualArmLengths (map fromInteger lens))
-    else do
-      let covered = concatMap (expand bitWidthNum) arms
-          unique = nub covered
-      when (length unique < length covered) $
-        throwTC OverlappingArms
-      when (bitWidthNum < 0 || fromIntegral (length unique) /= (2 ^ bitWidthNum :: Integer)) $
-        throwTC InexhaustiveArms
+  mapM_ (armSpan bitWidthNum) arms
+  let covered = concatMap expand arms
+      unique = nub covered
+  when (length unique < length covered) $
+    throwTC OverlappingArms
+  when (bitWidthNum < 0 || fromIntegral (length unique) /= (2 ^ bitWidthNum :: Integer)) $
+    throwTC InexhaustiveArms
 
--- Returns the span of the arm, including the wildcard.
-armSpan :: Integer -> BitPrefix -> TC Integer
-armSpan bitWidthNum (BitPrefix prefix True)
-  | fromIntegral (length prefix) <= bitWidthNum = pure bitWidthNum
-  | otherwise = throwTC (NotCorrectArmLengthError bitWidthNum (fromIntegral (length prefix)))
-armSpan bitWidthNum (BitPrefix prefix False)
-  | fromIntegral (length prefix) == bitWidthNum = pure bitWidthNum
-  | otherwise = throwTC (NotCorrectArmLengthError bitWidthNum (fromIntegral (length prefix)))
+-- The mask must be exactly the declared bit width.
+armSpan :: Integer -> BitPrefix -> TC ()
+armSpan bitWidthNum (BitPrefix slots)
+  | fromIntegral (length slots) == bitWidthNum = pure ()
+  | otherwise = throwTC (NotCorrectArmLengthError bitWidthNum (fromIntegral (length slots)))
 
--- Lists every completion of the wildcard. Fine while Bit[n] stays small.
-expand :: Integer -> BitPrefix -> [[Bool]]
-expand bitWidthNum (BitPrefix prefix True) =
-  [prefix ++ rest | rest <- allBits (bitWidthNum - fromIntegral (length prefix))]
-expand _ (BitPrefix prefix False) =
-  [prefix]
+-- Lists every completion of the wildcard holes. Fine while the bit width stays small.
+expand :: BitPrefix -> [[Bool]]
+expand (BitPrefix slots) =
+  sequence (map choice slots)
+  where
+    choice Nothing = [False, True]
+    choice (Just b) = [b]
 
-allBits :: Integer -> [[Bool]]
-allBits n
-  | n <= 0 = [[]]
-  | otherwise = [b : bs | b <- [False, True], bs <- allBits (n - 1)]
+-- Just b is a fixed bit. Nothing is a wildcard at that position.
+data BitPrefix = BitPrefix [Maybe Bool]
 
--- Fixed bits, and whether a variable covers the tail.
-data BitPrefix = BitPrefix [Bool] Bool
+bitArm :: T.TypeExpr -> T.Pattern -> Maybe BitPrefix
+bitArm ty (T.PLeftExpr le) = bitSlots ty le
+bitArm _ T.PNoArg = Nothing
 
-bitArm :: T.Pattern -> Maybe BitPrefix
-bitArm (T.PLeftExpr le) = bitPrefix le
-bitArm T.PNoArg = Nothing
+-- Collect only the bit positions, left to right. A qubit field is skipped.
+bitSlots :: T.TypeExpr -> T.LeftExpr -> Maybe BitPrefix
+bitSlots ty (T.PVar _) =
+  Just (BitPrefix (replicate (fromIntegral (bitCount ty)) Nothing))
+bitSlots (T.TPrim T.TBit) (T.PDataType (T.LitBit (Bit b))) =
+  Just (BitPrefix [Just b])
+bitSlots (T.TVec (T.TPrim T.TBit) n) le =
+  vecSlots n le
+bitSlots (T.TTuple ts) (T.PTuple es)
+  | length ts == length es =
+      BitPrefix . concat <$> traverse (uncurry component) (zip ts es)
+bitSlots ty _
+  | bitCount ty == 0 = Just (BitPrefix [])
+bitSlots _ _ = Nothing
 
-bitPrefix :: T.LeftExpr -> Maybe BitPrefix
-bitPrefix (T.PDataType (T.LitBit (Bit b))) = Just (BitPrefix [b] False)
-bitPrefix T.PNil = Just (BitPrefix [] False)
-bitPrefix (T.PVar _) = Just (BitPrefix [] True)
-bitPrefix (T.PCons a b) = do
-  BitPrefix as aw <- bitPrefix a
-  BitPrefix bs bw <- bitPrefix b
+component :: T.TypeExpr -> T.LeftExpr -> Maybe [Maybe Bool]
+component ty le
+  | bitCount ty == 0 = Just []
+  | otherwise = do
+      BitPrefix xs <- bitSlots ty le
+      pure xs
+
+-- A bit vector is a concrete prefix, then optionally one variable tail.
+vecSlots :: Integer -> T.LeftExpr -> Maybe BitPrefix
+vecSlots n le = do
+  (prefix, wild) <- vecSpine le
+  let fixed = map Just prefix
+      missing = fromIntegral n - length prefix
+  pure $
+    if wild
+      then BitPrefix (fixed ++ replicate missing Nothing)
+      else BitPrefix fixed
+
+vecSpine :: T.LeftExpr -> Maybe ([Bool], Bool)
+vecSpine (T.PDataType (T.LitBit (Bit b))) = Just ([b], False)
+vecSpine T.PNil = Just ([], False)
+vecSpine (T.PVar _) = Just ([], True)
+vecSpine (T.PCons a b) = do
+  (as, aw) <- vecSpine a
+  (bs, bw) <- vecSpine b
   -- A variable covers the tail, so it cannot be followed by more bits.
-  if aw then Nothing else Just (BitPrefix (as ++ bs) bw)
-bitPrefix _ = Nothing
+  if aw then Nothing else Just (as ++ bs, bw)
+vecSpine _ = Nothing
 
