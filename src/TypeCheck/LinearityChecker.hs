@@ -259,6 +259,8 @@ mulSize (Factors c1 q1) (Factors c2 q2) =
 -- f [0,1] = [0,0]
 -- f b = b
 -- This could compile down to "DirectSum X Id", so it could be considerd a valid function.
+-- I will not allow this for now, but we could allow it in the future!
+-- Write about this in the report, and argue that I don't want any hidden behavior.
 
 -- Should this also typecheck? 
 -- It only flips the first bit and keeps the rest of the array unchanged.
@@ -267,74 +269,94 @@ mulSize (Factors c1 q1) (Factors c2 q2) =
 -- f 1: qs = 0 : qs
 
 
+-- potetial annen algo:
+-- Check pattern element vis, leg dette i en ny liste og sjekk at alle elementene er unike.
+
 
 -- TODO: Rename function to a more descriptive name
 checkDeclExhaustive :: T.Decl -> TC ()
 checkDeclExhaustive decl =
-  checkPatternExhaustive (map T.clauseParams (T.declClauses decl))
+  checkPatternExhaustive (inputBitWidth (T.declType decl)) pats
+  where
+    pats = map T.clauseParams (T.declClauses decl)
+
+-- Width of a Bit or Bit[n] input
+inputBitWidth :: T.FunctionTypeExpression -> Maybe Integer
+inputBitWidth (T.TReversibleFunction t _) = bitWidth t
+inputBitWidth (T.TNonReversibleFunction t _) = bitWidth t
+inputBitWidth (T.TNonReversibleFunctionNoArg _) = Nothing
+
+bitWidth :: T.TypeExpr -> Maybe Integer
+bitWidth (T.TPrim T.TBit) = Just 1
+bitWidth (T.TVec (T.TPrim T.TBit) n) = Just n
+bitWidth _ = Nothing
 
 -- This function checks pattern exhaustiveness and orthogonality
-checkPatternExhaustive :: [T.Pattern] -> TC ()
-checkPatternExhaustive pats =
-  -- potetial annen algo:
-  -- Check pattern element vis, leg dette i en ny liste og sjekk at alle elementene er unike.
-  case traverse bitPattern pats of
-    Just lst -> do
-      let lens = map length lst
-          l0 = head lens
-      when (any (/= l0) lens) $
-        throwTC (NonEqualArmLengths lens)
-      rejectSame lst
+checkPatternExhaustive :: Maybe Integer -> [T.Pattern] -> TC ()
+checkPatternExhaustive mBitWidth pats =
+  case mBitWidth of
+    Just bitWidthNumber ->
+      let mbitPrefixes = traverse bitArm pats
+      in case mbitPrefixes of
+        Just arms -> checkBitArms bitWidthNumber arms
+        Nothing -> rejectSame pats
     Nothing ->
       rejectSame pats
   where
-    -- Same value twice means the arms are not orthogonal.
-    rejectSame xs = -- xs is a list of patterns in list format
-      when (length (nub xs) < length xs) $
+    rejectSame patternList =
+      when (length (nub patternList) < length patternList) $
         throwTC OverlappingArms
- 
 
-  -- case traverse bitPattern pats of
-  --   Just (p0 : rest) ->
-  --       let paths = p0 : rest
-  --           k = length p0
-  --           unique = nub paths
-  --        in if any ((/= k) . length) paths
-  --             then throwTC InexhaustiveArms
-  --             else do
-  --               when (length unique < length paths) $
-  --                 throwTC OverlappingArms
-  --               unless (length unique == 2 ^ k) $
-  --                 throwTC InexhaustiveArms
-  --   _ ->
-  --     when (or [overlaps a b | (a, bs) <- picks pats, b <- bs]) $
-  --       throwTC OverlappingArms
-  -- where
-  --   picks [] = []
-  --   picks (y : ys) = (y, ys) : picks ys
+-- 0:qs on Bit[2] covers [0,0] and [0,1].
+checkBitArms :: Integer -> [BitPrefix] -> TC ()
+checkBitArms bitWidthNum arms = do
+  lens <- mapM (armSpan bitWidthNum) arms
+  if any (/= bitWidthNum) lens
+    then throwTC (NonEqualArmLengths (map fromInteger lens))
+    else do
+      let covered = concatMap (expand bitWidthNum) arms
+          unique = nub covered
+      when (length unique < length covered) $
+        throwTC OverlappingArms
+      when (bitWidthNum < 0 || fromIntegral (length unique) /= (2 ^ bitWidthNum :: Integer)) $
+        throwTC InexhaustiveArms
 
-bitPattern :: T.Pattern -> Maybe [Bool]
-bitPattern (T.PLeftExpr le) = bitPath le
-bitPattern T.PNoArg = Nothing
+-- Returns the span of the arm, including the wildcard.
+armSpan :: Integer -> BitPrefix -> TC Integer
+armSpan bitWidthNum (BitPrefix prefix True)
+  | fromIntegral (length prefix) <= bitWidthNum = pure bitWidthNum
+  | otherwise = throwTC (NotCorrectArmLengthError bitWidthNum (fromIntegral (length prefix)))
+armSpan bitWidthNum (BitPrefix prefix False)
+  | fromIntegral (length prefix) == bitWidthNum = pure bitWidthNum
+  | otherwise = throwTC (NotCorrectArmLengthError bitWidthNum (fromIntegral (length prefix)))
 
-bitPath :: T.LeftExpr -> Maybe [Bool]
-bitPath (T.PDataType (T.LitBit (Bit b))) = Just [b]
-bitPath T.PNil = Just []
-bitPath (T.PCons a b) = (++) <$> bitPath a <*> bitPath b
-bitPath _ = Nothing
+-- Lists every completion of the wildcard. Fine while Bit[n] stays small.
+expand :: Integer -> BitPrefix -> [[Bool]]
+expand bitWidthNum (BitPrefix prefix True) =
+  [prefix ++ rest | rest <- allBits (bitWidthNum - fromIntegral (length prefix))]
+expand _ (BitPrefix prefix False) =
+  [prefix]
 
--- These might not have the bahavior I want
--- overlaps :: T.Pattern -> T.Pattern -> Bool
--- overlaps T.PNoArg T.PNoArg = True
--- overlaps (T.PLeftExpr a) (T.PLeftExpr b) = overlapsLeft a b
--- overlaps _ _ = False
+allBits :: Integer -> [[Bool]]
+allBits n
+  | n <= 0 = [[]]
+  | otherwise = [b : bs | b <- [False, True], bs <- allBits (n - 1)]
 
--- overlapsLeft :: T.LeftExpr -> T.LeftExpr -> Bool
--- overlapsLeft (T.PVar _) _ = True
--- overlapsLeft _ (T.PVar _) = True
--- overlapsLeft (T.PDataType d1) (T.PDataType d2) = d1 == d2
--- overlapsLeft (T.PCons a b) (T.PCons c d) = overlapsLeft a c && overlapsLeft b d
--- overlapsLeft T.PNil T.PNil = True
--- overlapsLeft (T.PTuple xs) (T.PTuple ys) =
---   length xs == length ys && and (zipWith overlapsLeft xs ys)
--- overlapsLeft _ _ = False
+-- Fixed bits, and whether a variable covers the tail.
+data BitPrefix = BitPrefix [Bool] Bool
+
+bitArm :: T.Pattern -> Maybe BitPrefix
+bitArm (T.PLeftExpr le) = bitPrefix le
+bitArm T.PNoArg = Nothing
+
+bitPrefix :: T.LeftExpr -> Maybe BitPrefix
+bitPrefix (T.PDataType (T.LitBit (Bit b))) = Just (BitPrefix [b] False)
+bitPrefix T.PNil = Just (BitPrefix [] False)
+bitPrefix (T.PVar _) = Just (BitPrefix [] True)
+bitPrefix (T.PCons a b) = do
+  BitPrefix as aw <- bitPrefix a
+  BitPrefix bs bw <- bitPrefix b
+  -- A variable covers the tail, so it cannot be followed by more bits.
+  if aw then Nothing else Just (BitPrefix (as ++ bs) bw)
+bitPrefix _ = Nothing
+

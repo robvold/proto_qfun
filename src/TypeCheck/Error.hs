@@ -39,6 +39,7 @@ data TypeError
   | InexhaustiveArms
   | OverlappingArms
   | NonEqualArmLengths [Int]
+  | NotCorrectArmLengthError Integer Integer
 
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
@@ -91,7 +92,11 @@ instance Show TypeError where
     "patterns overlap"
   show (NonEqualArmLengths lengths) =
     "patterns have non-equal lengths: " ++ intercalate ", " (map show lengths)
-    
+  show (NotCorrectArmLengthError expected actual) =
+    "pattern has length " ++ show actual ++ " but expected " ++ show expected
+  
+
+
 showArgumentCount :: FunctionArity -> String
 showArgumentCount NoArguments = "no arguments"
 showArgumentCount OneArgument = "1 argument"
