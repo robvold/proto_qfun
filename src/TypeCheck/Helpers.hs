@@ -7,6 +7,7 @@ module TypeCheck.Helpers (
   buildDeclMap,
   requireCompatible,
   elabFunType,
+  elabType,
 ) where
 
 import AST (Decl (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), PrimType (..))

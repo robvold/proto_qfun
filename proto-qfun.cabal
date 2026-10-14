@@ -74,6 +74,7 @@ library
       TypeCheck.Check
       TypeCheck.LinearityChecker
       TypeCheck.Error   
+      TypeCheck.CaseChecker
 
     build-depends:
         base ^>=4.22.0.0,

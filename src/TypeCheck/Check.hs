@@ -4,7 +4,8 @@ module TypeCheck.Check (
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, isConstructorName)
+import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, elabType, isConstructorName)
+import TypeCheck.CaseChecker (checkPatternExhaustive)
 import TypeCheck.Error (FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..), intToNat, natToInt)
@@ -168,6 +169,8 @@ checkExpr _ (ECase _ []) =
 checkExpr expected (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   arms' <- mapM (checkCaseArm scrutTy expected) arms
+  ty' <- elabType scrutTy
+  checkPatternExhaustive (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
   pure (TypedAST.ECase scrut' arms')
 
 -- One case arm: bind pattern vars for the body only, then restore variables.
