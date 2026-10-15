@@ -12,7 +12,7 @@ import Control.Monad (when)
 
 
 --------------------------------------------------------------------------------
--- Exhaustive and orthogonality checking
+-- Exhaustive and orthogonality checking of patterns
 --------------------------------------------------------------------------------
 
 -- TODO: Look into this
@@ -36,6 +36,10 @@ import Control.Monad (when)
 -- f :: Bit[4] <-> Bit[4]
 -- f 0 : b1 : bs = 0 : b1 : bs
 -- f 1 : b1 : bs = 1 : (not b1) : bs
+
+-- f :: Bit[4] <-> Bit[4]
+-- f 0 : bs = 1 : bs
+-- f 1 : bs = 0 : bs
 
 
 -- potetial annen algo:
@@ -66,20 +70,17 @@ bitCount (T.TVec (T.TPrim T.TBit) n) = n
 bitCount (T.TTuple ts) = sum (map bitCount ts)
 bitCount _ = 0
 
--- One check: branch coverage is the classical bits in the type.
--- No bits means there is nothing to branch on.
 checkPatternExhaustive :: Maybe T.TypeExpr -> [T.Pattern] -> TC ()
 checkPatternExhaustive mInput pats =
   case mInput of
-    Just ty | Just k <- bitWidth ty ->
-      case traverse (bitArm ty) pats of
-        Just arms -> checkBitArms k arms
-        Nothing -> throwTC (InvalidPatternError "pattern is not a bit pattern")
+    Just ty | Just k <- bitWidth ty -> 
+        let mArms = traverse (bitArm ty) pats 
+        in case mArms of
+            Just arms -> checkBitArms k arms
+            Nothing -> throwTC (InvalidPatternError "pattern is not a bit pattern")
     _ ->
       pure ()
 
--- Each mask is the bit positions one arm covers. Nothing is a hole.
--- 0 : b1 : bs on Bit[4] is [0, _, _, _].
 checkBitArms :: Integer -> [BitPrefix] -> TC ()
 checkBitArms bitWidthNum arms = do
   mapM_ (armSpan bitWidthNum) arms
@@ -96,7 +97,8 @@ armSpan bitWidthNum (BitPrefix slots)
   | fromIntegral (length slots) == bitWidthNum = pure ()
   | otherwise = throwTC (NotCorrectArmLengthError bitWidthNum (fromIntegral (length slots)))
 
--- Lists every completion of the wildcard holes. Fine while the bit width stays small.
+-- Expands to a list of all possible completions of the wildcard holes.
+-- This function becomes very slow for large bit widths.
 expand :: BitPrefix -> [[Bool]]
 expand (BitPrefix slots) =
   sequence (map choice slots)
@@ -111,7 +113,7 @@ bitArm :: T.TypeExpr -> T.Pattern -> Maybe BitPrefix
 bitArm ty (T.PLeftExpr le) = bitSlots ty le
 bitArm _ T.PNoArg = Nothing
 
--- Collect only the bit positions, left to right. A qubit field is skipped.
+-- Returns the slots from the pattern and the type of the expression.
 bitSlots :: T.TypeExpr -> T.LeftExpr -> Maybe BitPrefix
 bitSlots ty (T.PVar _) =
   Just (BitPrefix (replicate (fromIntegral (bitCount ty)) Nothing))
@@ -119,7 +121,7 @@ bitSlots (T.TPrim T.TBit) (T.PDataType (T.LitBit (Bit b))) =
   Just (BitPrefix [Just b])
 bitSlots (T.TVec (T.TPrim T.TBit) n) le =
   vecSlots n le
-bitSlots (T.TTuple ts) (T.PTuple es)
+bitSlots (T.TTuple ts) (T.PTuple es) -- TODO: Check that non-correct arity of tuple is caught before or after this.
   | length ts == length es =
       BitPrefix . concat <$> traverse (uncurry component) (zip ts es)
 bitSlots ty _
@@ -133,8 +135,7 @@ component ty le
       BitPrefix xs <- bitSlots ty le
       pure xs
 
--- Head of cons is one bit (a literal or a variable). A variable tail fills the rest.
--- 0 : b1 : bs  =>  [0, hole, hole, ...]
+-- Returns the slots given a list and its length.
 vecSlots :: Integer -> T.LeftExpr -> Maybe BitPrefix
 vecSlots _ T.PNil =
   Just (BitPrefix [])
@@ -147,9 +148,10 @@ vecSlots n (T.PCons a b)
       h <- oneBit a
       BitPrefix rest <- vecSlots (n - 1) b
       Just (BitPrefix (h : rest))
+      where 
+        oneBit (T.PDataType (T.LitBit (Bit bit))) = Just (Just bit)
+        oneBit (T.PVar _) = Just Nothing
+        oneBit _ = Nothing
 vecSlots _ _ = Nothing
 
-oneBit :: T.LeftExpr -> Maybe (Maybe Bool)
-oneBit (T.PDataType (T.LitBit (Bit b))) = Just (Just b)
-oneBit (T.PVar _) = Just Nothing
-oneBit _ = Nothing
+
