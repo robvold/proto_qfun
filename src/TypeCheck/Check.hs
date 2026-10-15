@@ -206,7 +206,10 @@ synthExpr (ECase scrut arms) = do
     ((pat, body) : rest) -> do
       (resultTy, firstArm) <- synthCaseArm scrutTy pat body -- Checks first arm
       restArms <- mapM (checkCaseArm scrutTy resultTy) rest -- Checks arms agains type of first arm
-      pure (resultTy, TypedAST.ECase scrut' (firstArm : restArms))
+      let arms' = firstArm : restArms
+      ty' <- elabType scrutTy
+      checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
+      pure (resultTy, TypedAST.ECase scrut' arms')
 
 synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.LeftExpr, TypedAST.Expr))
 synthCaseArm scrutTy pat body = do

@@ -153,3 +153,7 @@ vecSlots n (T.PCons a b)
 vecSlots _ _ = Nothing
 
 
+--------------------------------------------------------------------------------
+-- Exhaustive and orthogonality checking of RHS/expression coverage
+--------------------------------------------------------------------------------
+
