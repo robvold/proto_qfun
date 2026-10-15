@@ -160,6 +160,22 @@ tests =
               Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
               Right _ -> assertFailure "expected reversible cardinality error"
         ]
+    , testGroup
+        "Coverage"
+        [ testCase "0:b1:bs and 1:b1:bs is exhaustive" $
+            case typeCheck bit4MiddleVarProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "case 0:bs and 1:bs is exhaustive" $
+            case typeCheck bit4FlipFirstProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "two Qubit clauses overlap" $
+            case typeCheck twoQubitClausesProgram of
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+              Right _ -> assertFailure "expected overlapping qubit clauses"
+        ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
           =<< listDirectory "example_programs"
@@ -620,6 +636,89 @@ bit2ReversibleBadProgram =
             ]
         }
     ]
+
+-- cnotSecond :: Bit[4] <-> Bit[4]
+-- cnotSecond 0 : b1 : bs = 0 : b1 : bs
+-- cnotSecond 1 : b1 : bs = 1 : b1 : bs
+-- TODO: Add a not operator and add it to this test
+bit4MiddleVarProgram :: Program
+bit4MiddleVarProgram =
+  Program
+    [ Decl
+        { declIdentifier = "cnotSecond"
+        , declType = TReversibleFunction bit4 bit4
+        , declClauses =
+            [ FunClause
+                { clauseParams = bit4Cons (PLitUnresolved 0) (PName "b1") (PName "bs")
+                , clauseRhs = bit4ConsExpr (PLitUnresolved 0) (PName "b1") (PName "bs")
+                }
+            , FunClause
+                { clauseParams = bit4Cons (PLitUnresolved 1) (PName "b1") (PName "bs")
+                , clauseRhs = bit4ConsExpr (PLitUnresolved 1) (PName "b1") (PName "bs")
+                }
+            ]
+        }
+    ]
+  where
+    bit4 = TVec (TPrim TBit) 4
+
+-- flipFirst :: Bit[4] <-> Bit[4]
+-- flipFirst xs = case xs of
+--   0 : bs -> 1 : bs
+--   1 : bs -> 0 : bs
+bit4FlipFirstProgram :: Program
+bit4FlipFirstProgram =
+  Program
+    [ Decl
+        { declIdentifier = "flipFirst"
+        , declType = TReversibleFunction bit4 bit4
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "xs")
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "xs"))
+                      [ ( PCons (PLitUnresolved 0) (PName "bs")
+                        , ELeftExpr (PCons (PLitUnresolved 1) (PName "bs"))
+                        )
+                      , ( PCons (PLitUnresolved 1) (PName "bs")
+                        , ELeftExpr (PCons (PLitUnresolved 0) (PName "bs"))
+                        )
+                      ]
+                }
+            ]
+        }
+    ]
+  where
+    bit4 = TVec (TPrim TBit) 4
+
+-- dup :: Qubit <-> Qubit
+-- dup q = q
+-- dup p = p
+twoQubitClausesProgram :: Program
+twoQubitClausesProgram =
+  Program
+    [ Decl
+        { declIdentifier = "dup"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PName "q")
+                }
+            , FunClause
+                { clauseParams = PLeftExpr (PName "p")
+                , clauseRhs = ELeftExpr (PName "p")
+                }
+            ]
+        }
+    ]
+
+bit4Cons :: LeftExpr -> LeftExpr -> LeftExpr -> Pattern
+bit4Cons b0 b1 bs = PLeftExpr (PCons b0 (PCons b1 bs))
+
+bit4ConsExpr :: LeftExpr -> LeftExpr -> LeftExpr -> Expr
+bit4ConsExpr b0 b1 bs = ELeftExpr (PCons b0 (PCons b1 bs))
 
 checkExample :: FilePath -> IO ()
 checkExample fname = do
