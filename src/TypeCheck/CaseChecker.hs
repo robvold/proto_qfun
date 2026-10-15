@@ -54,25 +54,22 @@ inputType (T.TReversibleFunction t _) = Just t
 inputType (T.TNonReversibleFunction t _) = Just t
 inputType (T.TNonReversibleFunctionNoArg _) = Nothing
 
--- Total classical bits. Qubits and other fields contribute nothing.
-bitWidth :: T.TypeExpr -> Maybe Integer
-bitWidth t = if bitCount t == 0 then Nothing else Just (bitCount t)
-
-bitCount :: T.TypeExpr -> Integer
-bitCount (T.TPrim T.TBit) = 1
-bitCount (T.TVec (T.TPrim T.TBit) n) = n
-bitCount (T.TTuple ts) = sum (map bitCount ts)
-bitCount _ = 0
+-- Total classical bits. Qubits and other fields contribute 0.
+bitWidth :: T.TypeExpr -> Integer
+bitWidth (T.TPrim T.TBit) = 1
+bitWidth (T.TVec (T.TPrim T.TBit) n) = n
+bitWidth (T.TTuple ts) = sum (map bitWidth ts)
+bitWidth _ = 0
 
 checkPatternCoverage :: Maybe T.TypeExpr -> [T.Pattern] -> TC ()
 checkPatternCoverage mInput pats =
   case mInput of
-    Just ty | Just k <- bitWidth ty -> 
-        let mArms = traverse (bitArm ty) pats 
+    Just ty ->
+      let mArms = traverse (bitArm ty) pats 
         in case mArms of
-            Just arms -> checkBitArms k arms
+            Just arms -> checkBitArms (bitWidth ty) arms
             Nothing -> throwTC (InvalidPatternError "pattern is not a bit pattern")
-    _ ->
+    Nothing ->
       pure ()
 
 checkBitArms :: Integer -> [BitPrefix] -> TC ()
@@ -117,7 +114,7 @@ bitArm _ T.PNoArg = Nothing
 -- Returns the slots from the pattern and the type of the expression.
 bitSlots :: T.TypeExpr -> T.LeftExpr -> Maybe BitPrefix
 bitSlots ty (T.PVar _) =
-  Just (BitPrefix (replicate (fromIntegral (bitCount ty)) Wildcard))
+  Just (BitPrefix (replicate (fromIntegral (bitWidth ty)) Wildcard))
 bitSlots (T.TPrim T.TBit) (T.PDataType (T.LitBit (Bit b))) =
   Just (BitPrefix [Literal b])
 bitSlots (T.TVec (T.TPrim T.TBit) n) le =
@@ -126,12 +123,12 @@ bitSlots (T.TTuple ts) (T.PTuple es) -- TODO: Check that non-correct arity of tu
   | length ts == length es =
       BitPrefix . concat <$> traverse (uncurry component) (zip ts es)
 bitSlots ty _
-  | bitCount ty == 0 = Just (BitPrefix [])
+  | bitWidth ty == 0 = Just (BitPrefix [])
 bitSlots _ _ = Nothing
 
 component :: T.TypeExpr -> T.LeftExpr -> Maybe [PatternElement]
 component ty le
-  | bitCount ty == 0 = Just []
+  | bitWidth ty == 0 = Just []
   | otherwise = do
       BitPrefix xs <- bitSlots ty le
       pure xs
