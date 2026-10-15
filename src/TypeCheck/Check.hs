@@ -5,7 +5,7 @@ module TypeCheck.Check (
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
 import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, elabType, isConstructorName)
-import TypeCheck.CaseChecker (checkPatternExhaustive)
+import TypeCheck.CaseChecker (checkPatternCoverage)
 import TypeCheck.Error (FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..), intToNat, natToInt)
@@ -83,7 +83,6 @@ bindPattern (Just _) PNoArg =
 bindPattern (Just expectedType) pat =
   bindTypePattern expectedType pat
 
--- Strip outer Pattern and match against a concrete type.
 bindTypePattern :: TypeExpr -> Pattern -> TC TypedAST.Pattern
 bindTypePattern expectedType (PLeftExpr le) =
   TypedAST.PLeftExpr <$> bindLeftPattern expectedType le
@@ -105,7 +104,6 @@ bindLeftPattern expectedType (PName name) =
 -- Tuple: one argument that is a tuple of sub-patterns.
 bindLeftPattern (TTuple tys) (PTuple pats)
   | length tys == length pats =
-      -- uncurry lets bindLeftPattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
       TypedAST.PTuple <$> mapM (uncurry bindLeftPattern) (zip tys pats)
   | otherwise =
       throwTC (InvalidPatternError "tuple pattern has wrong arity")
@@ -170,7 +168,7 @@ checkExpr expected (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   arms' <- mapM (checkCaseArm scrutTy expected) arms
   ty' <- elabType scrutTy
-  checkPatternExhaustive (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
+  checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
   pure (TypedAST.ECase scrut' arms')
 
 -- One case arm: bind pattern vars for the body only, then restore variables.

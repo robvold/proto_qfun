@@ -8,9 +8,7 @@ import TypeCheck.Error (TypeError (..))
 import TypeCheck.Helpers (builtins)
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import qualified Data.Map as Map
-import Data.List (nub)
-import Types (Bit (..))
-import TypeCheck.CaseChecker (checkDeclExhaustive)
+import TypeCheck.CaseChecker (checkDeclPatterns)
 import Control.Monad (when, unless)
 import Control.Monad.State (gets, modify)
 
@@ -25,7 +23,7 @@ checkDeclLin decl = do
   modify $ \s -> s {inReversibleContext = rev}
   checkReversibleCardinality (T.declType decl) -- Only checks for reversible functions.
   mapM_ checkClauseLin (T.declClauses decl) -- Checks linear use of variables in all types of functions
-  checkDeclExhaustive decl
+  checkDeclPatterns decl
   
   -- Checks that at least one non-reversible function is used in a non-reversible context.
   unless rev $

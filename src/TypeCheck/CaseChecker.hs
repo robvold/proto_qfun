@@ -1,12 +1,11 @@
 module TypeCheck.CaseChecker (
-  checkDeclExhaustive,
-  checkPatternExhaustive,
+  checkDeclPatterns,
+  checkPatternCoverage,
 ) where
 
 import qualified TypedAST as T
 import TypeCheck.Error (TypeError (..))
 import TypeCheck.Monad (TC, throwTC)
-import Data.List (nub)
 import Types (Bit (..))
 import Control.Monad (when)
 
@@ -42,14 +41,9 @@ import Control.Monad (when)
 -- f 1 : bs = 0 : bs
 
 
--- potetial annen algo:
--- Check pattern element vis, leg dette i en ny liste og sjekk at alle elementene er unike.
-
-
--- TODO: Rename function to a more descriptive name
-checkDeclExhaustive :: T.Decl -> TC ()
-checkDeclExhaustive decl =
-  checkPatternExhaustive inType patternList
+checkDeclPatterns :: T.Decl -> TC ()
+checkDeclPatterns decl =
+  checkPatternCoverage inType patternList
   where
     patternList = map T.clauseParams (T.declClauses decl)
     inType = inputType (T.declType decl)
@@ -70,8 +64,8 @@ bitCount (T.TVec (T.TPrim T.TBit) n) = n
 bitCount (T.TTuple ts) = sum (map bitCount ts)
 bitCount _ = 0
 
-checkPatternExhaustive :: Maybe T.TypeExpr -> [T.Pattern] -> TC ()
-checkPatternExhaustive mInput pats =
+checkPatternCoverage :: Maybe T.TypeExpr -> [T.Pattern] -> TC ()
+checkPatternCoverage mInput pats =
   case mInput of
     Just ty | Just k <- bitWidth ty -> 
         let mArms = traverse (bitArm ty) pats 
@@ -84,12 +78,13 @@ checkPatternExhaustive mInput pats =
 checkBitArms :: Integer -> [BitPrefix] -> TC ()
 checkBitArms bitWidthNum arms = do
   mapM_ (armSpan bitWidthNum) arms
-  let covered = concatMap expand arms
-      unique = nub covered
-  when (length unique < length covered) $
+  when (or [masksOverlap a b | (a, bs) <- picks arms, b <- bs]) $
     throwTC OverlappingArms
-  when (bitWidthNum < 0 || fromIntegral (length unique) /= (2 ^ bitWidthNum :: Integer)) $
+  when (bitWidthNum < 0 || sum (map coverage arms) /= (2 ^ bitWidthNum :: Integer)) $
     throwTC InexhaustiveArms
+  where
+    picks [] = []
+    picks (y : ys) = (y, ys) : picks ys
 
 -- The mask must be exactly the declared bit width.
 armSpan :: Integer -> BitPrefix -> TC ()
@@ -97,17 +92,23 @@ armSpan bitWidthNum (BitPrefix slots)
   | fromIntegral (length slots) == bitWidthNum = pure ()
   | otherwise = throwTC (NotCorrectArmLengthError bitWidthNum (fromIntegral (length slots)))
 
--- Expands to a list of all possible completions of the wildcard holes.
--- This function becomes very slow for large bit widths.
-expand :: BitPrefix -> [[Bool]]
-expand (BitPrefix slots) =
-  sequence (map choice slots)
+masksOverlap :: BitPrefix -> BitPrefix -> Bool
+masksOverlap (BitPrefix as) (BitPrefix bs) =
+  and (zipWith agree as bs)
   where
-    choice Nothing = [False, True]
-    choice (Just b) = [b]
+    agree (Literal x) (Literal y) = x == y
+    agree _ _ = True
 
--- Just b is a fixed bit. Nothing is a wildcard at that position.
-data BitPrefix = BitPrefix [Maybe Bool]
+-- Coverage is the number of concrete vectors one arm matches
+coverage :: BitPrefix -> Integer
+coverage (BitPrefix slots) =
+  (2 :: Integer) ^ length (filter hole slots)
+  where
+    hole Wildcard = True
+    hole (Literal _) = False
+
+data PatternElement = Literal Bool | Wildcard
+data BitPrefix = BitPrefix [PatternElement]
 
 bitArm :: T.TypeExpr -> T.Pattern -> Maybe BitPrefix
 bitArm ty (T.PLeftExpr le) = bitSlots ty le
@@ -116,9 +117,9 @@ bitArm _ T.PNoArg = Nothing
 -- Returns the slots from the pattern and the type of the expression.
 bitSlots :: T.TypeExpr -> T.LeftExpr -> Maybe BitPrefix
 bitSlots ty (T.PVar _) =
-  Just (BitPrefix (replicate (fromIntegral (bitCount ty)) Nothing))
+  Just (BitPrefix (replicate (fromIntegral (bitCount ty)) Wildcard))
 bitSlots (T.TPrim T.TBit) (T.PDataType (T.LitBit (Bit b))) =
-  Just (BitPrefix [Just b])
+  Just (BitPrefix [Literal b])
 bitSlots (T.TVec (T.TPrim T.TBit) n) le =
   vecSlots n le
 bitSlots (T.TTuple ts) (T.PTuple es) -- TODO: Check that non-correct arity of tuple is caught before or after this.
@@ -128,7 +129,7 @@ bitSlots ty _
   | bitCount ty == 0 = Just (BitPrefix [])
 bitSlots _ _ = Nothing
 
-component :: T.TypeExpr -> T.LeftExpr -> Maybe [Maybe Bool]
+component :: T.TypeExpr -> T.LeftExpr -> Maybe [PatternElement]
 component ty le
   | bitCount ty == 0 = Just []
   | otherwise = do
@@ -140,17 +141,17 @@ vecSlots :: Integer -> T.LeftExpr -> Maybe BitPrefix
 vecSlots _ T.PNil =
   Just (BitPrefix [])
 vecSlots n (T.PVar _) =
-  Just (BitPrefix (replicate (fromIntegral n) Nothing))
+  Just (BitPrefix (replicate (fromIntegral n) Wildcard))
 vecSlots _ (T.PDataType (T.LitBit (Bit b))) =
-  Just (BitPrefix [Just b])
+  Just (BitPrefix [Literal b])
 vecSlots n (T.PCons a b)
   | n > 0 = do
       h <- oneBit a
       BitPrefix rest <- vecSlots (n - 1) b
       Just (BitPrefix (h : rest))
-      where 
-        oneBit (T.PDataType (T.LitBit (Bit bit))) = Just (Just bit)
-        oneBit (T.PVar _) = Just Nothing
+      where
+        oneBit (T.PDataType (T.LitBit (Bit bit))) = Just (Literal bit)
+        oneBit (T.PVar _) = Just Wildcard
         oneBit _ = Nothing
 vecSlots _ _ = Nothing
 
