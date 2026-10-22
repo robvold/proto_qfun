@@ -17,6 +17,7 @@ checkDecl decl = do
   let funTy = declType decl
   funTy' <- elabFunType funTy
   clauses <- mapM (checkFunClause (declInputType funTy) (declOutputType funTy)) (declClauses decl)
+  modify $ \s -> s { definedClauses = Map.insert (declIdentifier decl) clauses (definedClauses s) }
   pure
     TypedAST.Decl
       { TypedAST.declIdentifier = declIdentifier decl
@@ -168,7 +169,7 @@ checkExpr expected (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   arms' <- mapM (checkCaseArm scrutTy expected) arms
   ty' <- elabType scrutTy
-  checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
+  checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms') (map snd arms')
   pure (TypedAST.ECase scrut' arms')
 
 -- One case arm: bind pattern vars for the body only, then restore variables.
@@ -208,7 +209,7 @@ synthExpr (ECase scrut arms) = do
       restArms <- mapM (checkCaseArm scrutTy resultTy) rest -- Checks arms agains type of first arm
       let arms' = firstArm : restArms
       ty' <- elabType scrutTy
-      checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
+      checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms') (map snd arms')
       pure (resultTy, TypedAST.ECase scrut' arms')
 
 synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.LeftExpr, TypedAST.Expr))

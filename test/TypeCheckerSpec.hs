@@ -175,6 +175,20 @@ tests =
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping qubit clauses"
+        , testCase "case arms that both return 0 overlap" $
+            case typeCheck sameBitCaseProgram of
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+              Right _ -> assertFailure "expected overlapping results"
+        , testCase "not 1 and 0 overlap" $
+            case typeCheck notOverlapsZeroProgram of
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+              Right _ -> assertFailure "expected overlapping results"
+        , testCase "clause results 1 and 0 are orthogonal" $
+            case typeCheck bitNotClausesProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -478,7 +492,7 @@ dupQubitProgram =
 -- aux :: Qubit[1] -> Qubit[1]
 -- aux [q] = case meas q of
 --   0 -> qinit 1
---   1 -> qinit 1
+--   1 -> let [r] = qinit 1 in [X r]
 -- bad :: Qubit[1] <-> Qubit[1]
 -- bad qs = aux qs
 reversibleCallsMeasureProgram :: Program
@@ -494,7 +508,11 @@ reversibleCallsMeasureProgram =
                     ECase
                       (ELeftExpr (PApply "meas" (PName "q")))
                       [ (PLitUnresolved 0, ELeftExpr (PApply "qinit" (PLitUnresolved 1)))
-                      , (PLitUnresolved 1, ELeftExpr (PApply "qinit" (PLitUnresolved 1)))
+                      , ( PLitUnresolved 1
+                        , ELet
+                            [(listLeftExpr [PName "r"], ELeftExpr (PApply "qinit" (PLitUnresolved 1)))]
+                            (listExpr [PApply "X" (PName "r")])
+                        )
                       ]
                 }
             ]
@@ -691,6 +709,93 @@ bit4FlipFirstProgram =
     ]
   where
     bit4 = TVec (TPrim TBit) 4
+
+-- bad :: Bit <-> Bit
+-- bad b = case b of
+--   0 -> 0
+--   1 -> 0
+sameBitCaseProgram :: Program
+sameBitCaseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "b")
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 0))
+                      , (PLitUnresolved 1, ELeftExpr (PLitUnresolved 0))
+                      ]
+                }
+            ]
+        }
+    ]
+
+
+-- not :: Bit <-> Bit
+-- not 0 = 1
+-- not 1 = 0
+-- bad :: Bit <-> Bit
+-- bad 0 = not 1
+-- bad 1 = 0
+notOverlapsZeroProgram :: Program
+notOverlapsZeroProgram =
+  Program
+    [ Decl
+        { declIdentifier = "not"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PLitUnresolved 1)
+                }
+            , FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 1)
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    , Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PApply "not" (PLitUnresolved 1))
+                }
+            , FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 1)
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
+-- ok :: Bit <-> Bit
+-- ok 0 = 1
+-- ok 1 = 0
+bitNotClausesProgram :: Program
+bitNotClausesProgram =
+  Program
+    [ Decl
+        { declIdentifier = "ok"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PLitUnresolved 1)
+                }
+            , FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 1)
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    ]
+
 
 -- dup :: Qubit <-> Qubit
 -- dup q = q

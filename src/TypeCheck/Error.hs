@@ -89,7 +89,7 @@ instance Show TypeError where
   show InexhaustiveArms =
     "patterns are not exhaustive"
   show OverlappingArms =
-    "patterns overlap"
+    "arms overlap"
   show (NonEqualArmLengths lengths) =
     "patterns have non-equal lengths: " ++ intercalate ", " (map show lengths)
   show (NotCorrectArmLengthError expected actual) =

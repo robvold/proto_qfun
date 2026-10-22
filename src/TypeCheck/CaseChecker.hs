@@ -3,12 +3,34 @@ module TypeCheck.CaseChecker (
   checkPatternCoverage,
 ) where
 
-import qualified TypedAST as T
+import TypedAST
 import TypeCheck.Error (TypeError (..))
-import TypeCheck.Monad (TC, throwTC)
+import TypeCheck.Monad (TC, TCState (..), throwTC)
 import Types (Bit (..))
-import Control.Monad (when)
+import qualified Data.Map as M
+import Data.Maybe (isJust, listToMaybe)
+import Control.Monad (when, foldM)
+import Control.Monad.State (gets)
 
+
+--------------------------------------------------------------------------------
+-- Exported functions
+--------------------------------------------------------------------------------
+
+checkDeclPatterns :: Decl -> TC ()
+checkDeclPatterns decl =
+  checkPatternCoverage inType patternList rhsList
+  where
+    clauses = declClauses decl
+    patternList = map clauseParams clauses
+    rhsList = map clauseRhs clauses
+    inType = inputType (declType decl)
+
+-- Patterns and results of one case, or of one declaration's clauses.
+checkPatternCoverage :: Maybe TypeExpr -> [Pattern] -> [Expr] -> TC ()
+checkPatternCoverage mInput pats rhss = do
+  checkPatterns mInput pats
+  checkResults rhss
 
 --------------------------------------------------------------------------------
 -- Exhaustive and orthogonality checking of patterns
@@ -41,32 +63,25 @@ import Control.Monad (when)
 -- f 1 : bs = 0 : bs
 
 
-checkDeclPatterns :: T.Decl -> TC ()
-checkDeclPatterns decl =
-  checkPatternCoverage inType patternList
-  where
-    patternList = map T.clauseParams (T.declClauses decl)
-    inType = inputType (T.declType decl)
-
 -- Input type of a -> or <-> declaration. Nullary decls have none.
-inputType :: T.FunctionTypeExpression -> Maybe T.TypeExpr
-inputType (T.TReversibleFunction t _) = Just t
-inputType (T.TNonReversibleFunction t _) = Just t
-inputType (T.TNonReversibleFunctionNoArg _) = Nothing
+inputType :: FunctionTypeExpression -> Maybe TypeExpr
+inputType (TReversibleFunction t _) = Just t
+inputType (TNonReversibleFunction t _) = Just t
+inputType (TNonReversibleFunctionNoArg _) = Nothing
 
 -- Total classical bits. Qubits and other fields contribute 0.
-bitWidth :: T.TypeExpr -> Integer
-bitWidth (T.TPrim T.TBit) = 1
-bitWidth (T.TVec (T.TPrim T.TBit) n) = n
-bitWidth (T.TTuple ts) = sum (map bitWidth ts)
+bitWidth :: TypeExpr -> Integer
+bitWidth (TPrim TBit) = 1
+bitWidth (TVec (TPrim TBit) n) = n
+bitWidth (TTuple ts) = sum (map bitWidth ts)
 bitWidth _ = 0
 
-checkPatternCoverage :: Maybe T.TypeExpr -> [T.Pattern] -> TC ()
-checkPatternCoverage mInput pats =
+checkPatterns :: Maybe TypeExpr -> [Pattern] -> TC ()
+checkPatterns mInput pats =
   case mInput of
     Just ty ->
-      let mArms = traverse (bitArm ty) pats 
-        in case mArms of
+      let mArms = traverse (bitArm ty) pats
+       in case mArms of
             Just arms -> checkBitArms (bitWidth ty) arms
             Nothing -> throwTC (InvalidPatternError "pattern is not a bit pattern")
     Nothing ->
@@ -107,26 +122,26 @@ coverage (BitPrefix slots) =
 data PatternElement = Literal Bool | Wildcard
 data BitPrefix = BitPrefix [PatternElement]
 
-bitArm :: T.TypeExpr -> T.Pattern -> Maybe BitPrefix
-bitArm ty (T.PLeftExpr le) = bitSlots ty le
-bitArm _ T.PNoArg = Nothing
+bitArm :: TypeExpr -> Pattern -> Maybe BitPrefix
+bitArm ty (PLeftExpr le) = bitSlots ty le
+bitArm _ PNoArg = Nothing
 
 -- Returns the slots from the pattern and the type of the expression.
-bitSlots :: T.TypeExpr -> T.LeftExpr -> Maybe BitPrefix
-bitSlots ty (T.PVar _) =
+bitSlots :: TypeExpr -> LeftExpr -> Maybe BitPrefix
+bitSlots ty (PVar _) =
   Just (BitPrefix (replicate (fromIntegral (bitWidth ty)) Wildcard))
-bitSlots (T.TPrim T.TBit) (T.PDataType (T.LitBit (Bit b))) =
+bitSlots (TPrim TBit) (PDataType (LitBit (Bit b))) =
   Just (BitPrefix [Literal b])
-bitSlots (T.TVec (T.TPrim T.TBit) n) le =
+bitSlots (TVec (TPrim TBit) n) le =
   vecSlots n le
-bitSlots (T.TTuple ts) (T.PTuple es) -- TODO: Check that non-correct arity of tuple is caught before or after this.
+bitSlots (TTuple ts) (PTuple es) -- TODO: Check that non-correct arity of tuple is caught before or after this.
   | length ts == length es =
       BitPrefix . concat <$> traverse (uncurry component) (zip ts es)
 bitSlots ty _
   | bitWidth ty == 0 = Just (BitPrefix [])
 bitSlots _ _ = Nothing
 
-component :: T.TypeExpr -> T.LeftExpr -> Maybe [PatternElement]
+component :: TypeExpr -> LeftExpr -> Maybe [PatternElement]
 component ty le
   | bitWidth ty == 0 = Just []
   | otherwise = do
@@ -134,21 +149,21 @@ component ty le
       pure xs
 
 -- Returns the slots given a list and its length.
-vecSlots :: Integer -> T.LeftExpr -> Maybe BitPrefix
-vecSlots _ T.PNil =
+vecSlots :: Integer -> LeftExpr -> Maybe BitPrefix
+vecSlots _ PNil =
   Just (BitPrefix [])
-vecSlots n (T.PVar _) =
+vecSlots n (PVar _) =
   Just (BitPrefix (replicate (fromIntegral n) Wildcard))
-vecSlots _ (T.PDataType (T.LitBit (Bit b))) =
+vecSlots _ (PDataType (LitBit (Bit b))) =
   Just (BitPrefix [Literal b])
-vecSlots n (T.PCons a b)
+vecSlots n (PCons a b)
   | n > 0 = do
       h <- oneBit a
       BitPrefix rest <- vecSlots (n - 1) b
       Just (BitPrefix (h : rest))
       where
-        oneBit (T.PDataType (T.LitBit (Bit bit))) = Just (Literal bit)
-        oneBit (T.PVar _) = Just Wildcard
+        oneBit (PDataType (LitBit (Bit bit))) = Just (Literal bit)
+        oneBit (PVar _) = Just Wildcard
         oneBit _ = Nothing
 vecSlots _ _ = Nothing
 
@@ -156,4 +171,157 @@ vecSlots _ _ = Nothing
 --------------------------------------------------------------------------------
 -- Exhaustive and orthogonality checking of RHS/expression coverage
 --------------------------------------------------------------------------------
+
+checkResults :: [Expr] -> TC ()
+checkResults rhss = do
+  leaves <- traverse reduceExpr (concatMap flatten rhss)
+  when (anyOverlap leaves) $
+    throwTC OverlappingArms
+  where
+    -- Nested case becomes one leaf per arm. A let stays wrapped around its leaf.
+    flatten (ECase _ arms) = concatMap (flatten . snd) arms
+    flatten e = [e]
+
+    anyOverlap [] = False
+    anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e e')) es || anyOverlap es
+
+-- A call reduces only when its argument is a literal bit and a clause of that
+-- function maps that bit to a left-expression. meas is not a clause, so it stays.
+reduceExpr :: Expr -> TC Expr
+reduceExpr (ELeftExpr le) = ELeftExpr <$> reduceLeft [] le
+reduceExpr (ELetExpr binds body) = do
+  binds' <- traverse (\(pat, rhs) -> (,) pat <$> reduceExpr rhs) binds
+  body' <- reduceExpr body
+  pure (ELetExpr binds' body')
+reduceExpr (ECase scrut arms) = do
+  scrut' <- reduceExpr scrut
+  arms' <- traverse (\(pat, body) -> (,) pat <$> reduceExpr body) arms
+  pure (ECase scrut' arms')
+
+reduceLeft :: [(Identifier, Bool)] -> LeftExpr -> TC LeftExpr
+reduceLeft seen (PAppFunction name arg) = do
+  arg' <- reduceLeft seen arg
+  isId <- identityClause name
+  if isId
+    then pure arg'
+    else case arg' of
+      PDataType (LitBit (Bit b))
+        | (name, b) `notElem` seen -> do
+            clause <- literalClause name b
+            case clause of
+              Just le -> reduceLeft ((name, b) : seen) le
+              Nothing -> pure (PAppFunction name arg')
+      _ -> pure (PAppFunction name arg')
+reduceLeft seen (PCons a b) = PCons <$> reduceLeft seen a <*> reduceLeft seen b
+reduceLeft seen (PTuple es) = PTuple <$> traverse (reduceLeft seen) es
+reduceLeft _ other = pure other
+
+-- `idq qs = qs` is the argument itself. Wrapping a result in it changes nothing.
+identityClause :: Identifier -> TC Bool
+identityClause name = do
+  clauses <- gets (M.lookup name . definedClauses)
+  pure $ case clauses of
+    Just [FunClause (PLeftExpr (PVar x)) (ELeftExpr (PVar y))] -> x == y
+    _ -> False
+
+-- Clause `f 1 = 0` gives the literal left-expression for argument 1.
+literalClause :: Identifier -> Bool -> TC (Maybe LeftExpr)
+literalClause name b = do
+  clauses <- gets (M.lookup name . definedClauses)
+  pure $ case clauses of
+    Nothing -> Nothing
+    Just cs -> listToMaybe (matching cs)
+  where
+    matching cs =
+      [ le
+      | FunClause (PLeftExpr (PDataType (LitBit (Bit b')))) (ELeftExpr le) <- cs
+      , b' == b
+      ]
+
+unifyExpr :: M.Map Identifier LeftExpr -> Expr -> Expr -> Maybe (M.Map Identifier LeftExpr)
+unifyExpr sub (ELeftExpr a) (ELeftExpr b) = unifyLeft sub a b
+unifyExpr sub (ELetExpr bs1 e1) (ELetExpr bs2 e2)
+  | length bs1 == length bs2 = do
+      sub' <- foldM unifyBind sub (zip bs1 bs2)
+      unifyExpr sub' e1 e2
+  where
+    unifyBind s ((p1, r1), (p2, r2)) = do
+      s' <- unifyExpr s r1 r2
+      case (p1, p2) of
+        (PNoArg, PNoArg) -> Just s'
+        (PLeftExpr a, PLeftExpr b) -> unifyLeft s' a b
+        _ -> Nothing
+unifyExpr sub (ECase s1 as1) (ECase s2 as2)
+  | length as1 == length as2 = do
+      sub' <- unifyExpr sub s1 s2
+      foldM unifyArm sub' (zip as1 as2)
+  where
+    unifyArm s ((p1, e1), (p2, e2)) = do
+      s' <- unifyLeft s p1 p2
+      unifyExpr s' e1 e2
+unifyExpr _ _ _ = Nothing
+
+unifyLeft :: M.Map Identifier LeftExpr -> LeftExpr -> LeftExpr -> Maybe (M.Map Identifier LeftExpr)
+unifyLeft sub a b = go (chase sub a) (chase sub b)
+  where
+    go (PAppFunction "meas" _) t
+      | atomic t = Just sub
+    go t (PAppFunction "meas" _)
+      | atomic t = Just sub
+    go (PAppFunction "measure" _) _ = Just sub
+    go _ (PAppFunction "measure" _) = Just sub
+    go (PVar x) t = bind sub x t
+    go t (PVar x) = bind sub x t
+    go (PDataType d1) (PDataType d2)
+      | d1 == d2 = Just sub
+      | otherwise = Nothing
+    go (PCons a1 b1) (PCons a2 b2) = do
+      sub' <- unifyLeft sub a1 a2
+      unifyLeft sub' b1 b2
+    go PNil PNil = Just sub
+    go (PTuple xs) (PTuple ys) = unifyMany sub xs ys
+    go (PAppFunction f x) (PAppFunction g y)
+      | f == g = unifyLeft sub x y
+    go (PAppFunctionNoArg f) (PAppFunctionNoArg g)
+      | f == g = Just sub
+    go _ _ = Nothing
+
+    unifyMany s [] [] = Just s
+    unifyMany s (x : xs) (y : ys) = do
+      s' <- unifyLeft s x y
+      unifyMany s' xs ys
+    unifyMany _ _ _ = Nothing
+
+    atomic (PCons _ _) = False
+    atomic (PTuple _) = False
+    atomic PNil = False
+    atomic _ = True
+
+bind :: M.Map Identifier LeftExpr -> Identifier -> LeftExpr -> Maybe (M.Map Identifier LeftExpr)
+bind sub x t =
+  case M.lookup x sub of
+    Just t' -> unifyLeft sub t' t
+    Nothing ->
+      case chase sub t of
+        PVar y | x == y -> Just sub
+        t'
+          | occurs sub x t' -> Nothing
+          | otherwise -> Just (M.insert x t' sub)
+
+chase :: M.Map Identifier LeftExpr -> LeftExpr -> LeftExpr
+chase sub lExpr = go [] lExpr
+  where
+    go seen (PVar x)
+      | x `elem` seen = PVar x
+      | Just t <- M.lookup x sub = go (x : seen) t
+    go _ other = other
+
+occurs :: M.Map Identifier LeftExpr -> Identifier -> LeftExpr -> Bool
+occurs sub x t =
+  case chase sub t of
+    PVar y -> x == y
+    PCons a b -> occurs sub x a || occurs sub x b
+    PTuple es -> any (occurs sub x) es
+    PAppFunction _ a -> occurs sub x a
+    _ -> False
 
