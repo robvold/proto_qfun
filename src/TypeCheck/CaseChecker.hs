@@ -185,22 +185,15 @@ checkResults rhss = do
     anyOverlap [] = False
     anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e e')) es || anyOverlap es
 
--- Calls are reduced by matching a clause and substituting the argument
 reduceExpr :: Seen -> Expr -> TC Expr
 reduceExpr seen (ELeftExpr le) = ELeftExpr <$> reduceLeft seen le
-reduceExpr seen (ELetExpr [(PLeftExpr pat, rhs)] body) = do
-  rhs' <- reduceExpr seen rhs
-  case rhs' of
-    ELeftExpr le
-      | Just binds <- matchLeft pat le ->
-          reduceExpr seen (applyBinds binds body)
-    _ -> do
-      body' <- reduceExpr seen body
-      pure (ELetExpr [(PLeftExpr pat, rhs')] body')
 reduceExpr seen (ELetExpr binds body) = do
-  binds' <- traverse (\(pat, rhs) -> (,) pat <$> reduceExpr seen rhs) binds
-  body' <- reduceExpr seen body
-  pure (ELetExpr binds' body')
+  (keptRev, substs) <- foldM (reduceBind seen) ([], []) binds -- kept is bindings that couldn't be substituted away, substs is list of substitutions
+  case reverse keptRev of
+    [] -> reduceExpr seen (applyBinds substs body)
+    kept -> do
+      body' <- reduceExpr seen (applyBinds substs body)
+      pure (ELetExpr kept body')
 reduceExpr seen (ECase scrut arms) = do
   scrut' <- reduceExpr seen scrut
   arms' <- traverse (\(pat, body) -> (,) pat <$> reduceExpr seen body) arms
@@ -221,6 +214,16 @@ reduceLeft seen (PAppFunction name arg) = do
 reduceLeft seen (PCons a b) = PCons <$> reduceLeft seen a <*> reduceLeft seen b
 reduceLeft seen (PTuple es) = PTuple <$> traverse (reduceLeft seen) es
 reduceLeft _ other = pure other
+
+reduceBind :: Seen -> ([(Pattern, Expr)], [(Identifier, LeftExpr)]) -> (Pattern, Expr) -> TC ([(Pattern, Expr)], [(Identifier, LeftExpr)])
+reduceBind seen (kept, substitutions) (pat, rhs) = do
+  rhs' <- reduceExpr seen (applyBinds substitutions rhs)
+  case (pat, rhs') of
+    (PLeftExpr p, ELeftExpr le)
+      | Just bindings <- matchLeft p le ->
+          pure (kept, substitutions ++ bindings)
+    _ ->
+      pure ((pat, rhs') : kept, filter (\(x, _) -> not (patBinds x pat)) substitutions)
 
 type Seen = [(Identifier, LeftExpr)]
 
