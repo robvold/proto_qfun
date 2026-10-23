@@ -1,5 +1,5 @@
 module TypeCheck.CaseChecker (
-  checkDeclPatterns,
+  checkDeclCoverage,
   checkPatternCoverage,
 ) where
 
@@ -17,20 +17,21 @@ import Control.Monad.State (gets)
 -- Exported functions
 --------------------------------------------------------------------------------
 
-checkDeclPatterns :: Decl -> TC ()
-checkDeclPatterns decl =
-  checkPatternCoverage inType patternList rhsList
+checkDeclCoverage :: Decl -> TC ()
+checkDeclCoverage decl = do
+  checkPatternCoverage inType patternList
+  checkResults rhsList
   where
     clauses = declClauses decl
     patternList = map clauseParams clauses
     rhsList = map clauseRhs clauses
     inType = inputType (declType decl)
 
--- Patterns and results of one case, or of one declaration's clauses.
-checkPatternCoverage :: Maybe TypeExpr -> [Pattern] -> [Expr] -> TC ()
-checkPatternCoverage mInput pats rhss = do
+-- Patterns of one case, or of one declaration's clauses.
+-- Results are checked once, from checkDeclCoverage, when every decl is stored.
+checkPatternCoverage :: Maybe TypeExpr -> [Pattern] -> TC ()
+checkPatternCoverage mInput pats =
   checkPatterns mInput pats
-  checkResults rhss
 
 --------------------------------------------------------------------------------
 -- Exhaustive and orthogonality checking of patterns
@@ -187,13 +188,15 @@ checkResults rhss = do
 -- Calls are reduced by matching a clause and substituting the argument
 reduceExpr :: Seen -> Expr -> TC Expr
 reduceExpr seen (ELeftExpr le) = ELeftExpr <$> reduceLeft seen le
-reduceExpr seen (ELetExpr [(PLeftExpr (PVar x), rhs)] body) = do -- Case for one-name let 
+reduceExpr seen (ELetExpr [(PLeftExpr pat, rhs)] body) = do
   rhs' <- reduceExpr seen rhs
   case rhs' of
-    ELeftExpr le -> reduceExpr seen (substExpr x le body)
+    ELeftExpr le
+      | Just binds <- matchLeft pat le ->
+          reduceExpr seen (applyBinds binds body)
     _ -> do
       body' <- reduceExpr seen body
-      pure (ELetExpr [(PLeftExpr (PVar x), rhs')] body')
+      pure (ELetExpr [(PLeftExpr pat, rhs')] body')
 reduceExpr seen (ELetExpr binds body) = do
   binds' <- traverse (\(pat, rhs) -> (,) pat <$> reduceExpr seen rhs) binds
   body' <- reduceExpr seen body
