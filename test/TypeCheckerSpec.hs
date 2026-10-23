@@ -180,6 +180,11 @@ tests =
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping results"
+        , testCase "let x = not 1 in x overlaps 0" $
+            case typeCheck letNotOverlapsZeroProgram of
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+              Right _ -> assertFailure "expected overlapping results"
         , testCase "not 1 and 0 overlap" $
             case typeCheck notOverlapsZeroProgram of
               Left OverlappingArms -> pure ()
@@ -734,6 +739,46 @@ sameBitCaseProgram =
         }
     ]
 
+
+-- not 0 = 1
+-- not 1 = 0
+-- f 0 = 0
+-- f 1 = let x = not 1 in x
+letNotOverlapsZeroProgram :: Program
+letNotOverlapsZeroProgram =
+  Program
+    [ Decl
+        { declIdentifier = "not"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PLitUnresolved 1)
+                }
+            , FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 1)
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            ]
+        }
+    , Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                }
+            , FunClause
+                { clauseParams = PLeftExpr (PLitUnresolved 1)
+                , clauseRhs =
+                    ELet
+                      [(PName "x", ELeftExpr (PApply "not" (PLitUnresolved 1)))]
+                      (ELeftExpr (PName "x"))
+                }
+            ]
+        }
+    ]
 
 -- not :: Bit <-> Bit
 -- not 0 = 1

@@ -8,8 +8,8 @@ import TypeCheck.Error (TypeError (..))
 import TypeCheck.Monad (TC, TCState (..), throwTC)
 import Types (Bit (..))
 import qualified Data.Map as M
-import Data.Maybe (isJust, listToMaybe)
-import Control.Monad (when, foldM)
+import Data.Maybe (isJust)
+import Control.Monad (when, foldM, zipWithM)
 import Control.Monad.State (gets)
 
 
@@ -63,7 +63,6 @@ checkPatternCoverage mInput pats rhss = do
 -- f 1 : bs = 0 : bs
 
 
--- Input type of a -> or <-> declaration. Nullary decls have none.
 inputType :: FunctionTypeExpression -> Maybe TypeExpr
 inputType (TReversibleFunction t _) = Just t
 inputType (TNonReversibleFunction t _) = Just t
@@ -174,69 +173,109 @@ vecSlots _ _ = Nothing
 
 checkResults :: [Expr] -> TC ()
 checkResults rhss = do
-  leaves <- traverse reduceExpr (concatMap flatten rhss)
+  leaves <- traverse (reduceExpr []) (concatMap flatten rhss)
   when (anyOverlap leaves) $
     throwTC OverlappingArms
   where
-    -- Nested case becomes one leaf per arm. A let stays wrapped around its leaf.
+    -- Nested case becomes one leaf per arm
     flatten (ECase _ arms) = concatMap (flatten . snd) arms
     flatten e = [e]
 
     anyOverlap [] = False
     anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e e')) es || anyOverlap es
 
--- A call reduces only when its argument is a literal bit and a clause of that
--- function maps that bit to a left-expression. meas is not a clause, so it stays.
-reduceExpr :: Expr -> TC Expr
-reduceExpr (ELeftExpr le) = ELeftExpr <$> reduceLeft [] le
-reduceExpr (ELetExpr binds body) = do
-  binds' <- traverse (\(pat, rhs) -> (,) pat <$> reduceExpr rhs) binds
-  body' <- reduceExpr body
+-- Calls are reduced by matching a clause and substituting the argument
+reduceExpr :: Seen -> Expr -> TC Expr
+reduceExpr seen (ELeftExpr le) = ELeftExpr <$> reduceLeft seen le
+reduceExpr seen (ELetExpr [(PLeftExpr (PVar x), rhs)] body) = do -- Case for one-name let 
+  rhs' <- reduceExpr seen rhs
+  case rhs' of
+    ELeftExpr le -> reduceExpr seen (substExpr x le body)
+    _ -> do
+      body' <- reduceExpr seen body
+      pure (ELetExpr [(PLeftExpr (PVar x), rhs')] body')
+reduceExpr seen (ELetExpr binds body) = do
+  binds' <- traverse (\(pat, rhs) -> (,) pat <$> reduceExpr seen rhs) binds
+  body' <- reduceExpr seen body
   pure (ELetExpr binds' body')
-reduceExpr (ECase scrut arms) = do
-  scrut' <- reduceExpr scrut
-  arms' <- traverse (\(pat, body) -> (,) pat <$> reduceExpr body) arms
+reduceExpr seen (ECase scrut arms) = do
+  scrut' <- reduceExpr seen scrut
+  arms' <- traverse (\(pat, body) -> (,) pat <$> reduceExpr seen body) arms
   pure (ECase scrut' arms')
 
-reduceLeft :: [(Identifier, Bool)] -> LeftExpr -> TC LeftExpr
+reduceLeft :: Seen -> LeftExpr -> TC LeftExpr
 reduceLeft seen (PAppFunction name arg) = do
   arg' <- reduceLeft seen arg
-  isId <- identityClause name
-  if isId
-    then pure arg'
-    else case arg' of
-      PDataType (LitBit (Bit b))
-        | (name, b) `notElem` seen -> do
-            clause <- literalClause name b
-            case clause of
-              Just le -> reduceLeft ((name, b) : seen) le
-              Nothing -> pure (PAppFunction name arg')
-      _ -> pure (PAppFunction name arg')
+  clauses <- gets (M.lookup name . definedClauses)
+  case matchingClause arg' =<< clauses of
+    Just (binds, rhs)
+      | (name, arg') `notElem` seen -> do
+          reduced <- reduceExpr ((name, arg') : seen) (applyBinds binds rhs)
+          case reduced of
+            ELeftExpr le -> pure le
+            _ -> pure (PAppFunction name arg') -- Application that cannot be reduced further
+    _ -> pure (PAppFunction name arg')
 reduceLeft seen (PCons a b) = PCons <$> reduceLeft seen a <*> reduceLeft seen b
 reduceLeft seen (PTuple es) = PTuple <$> traverse (reduceLeft seen) es
 reduceLeft _ other = pure other
 
--- `idq qs = qs` is the argument itself. Wrapping a result in it changes nothing.
-identityClause :: Identifier -> TC Bool
-identityClause name = do
-  clauses <- gets (M.lookup name . definedClauses)
-  pure $ case clauses of
-    Just [FunClause (PLeftExpr (PVar x)) (ELeftExpr (PVar y))] -> x == y
-    _ -> False
+type Seen = [(Identifier, LeftExpr)]
 
--- Clause `f 1 = 0` gives the literal left-expression for argument 1.
-literalClause :: Identifier -> Bool -> TC (Maybe LeftExpr)
-literalClause name b = do
-  clauses <- gets (M.lookup name . definedClauses)
-  pure $ case clauses of
-    Nothing -> Nothing
-    Just cs -> listToMaybe (matching cs)
+matchingClause :: LeftExpr -> [FunClause] -> Maybe ([(Identifier, LeftExpr)], Expr)
+matchingClause _ [] = Nothing
+matchingClause arg (FunClause (PLeftExpr pat) rhs : rest) =
+  case matchLeft pat arg of
+    Just binds -> Just (binds, rhs)
+    Nothing    -> matchingClause arg rest
+matchingClause arg (_ : rest) = matchingClause arg rest
+
+matchLeft :: LeftExpr -> LeftExpr -> Maybe [(Identifier, LeftExpr)]
+matchLeft (PVar x) arg = Just [(x, arg)]
+matchLeft (PDataType d1) (PDataType d2)
+  | d1 == d2 = Just []
+matchLeft (PCons p1 p2) (PCons a1 a2) = (++) <$> matchLeft p1 a1 <*> matchLeft p2 a2
+matchLeft PNil PNil = Just []
+matchLeft (PTuple ps) (PTuple as)
+  | length ps == length as = concat <$> zipWithM matchLeft ps as
+matchLeft _ _ = Nothing
+
+applyBinds :: [(Identifier, LeftExpr)] -> Expr -> Expr
+applyBinds binds expr = foldl (\e (x, le) -> substExpr x le e) expr binds
+
+substExpr :: Identifier -> LeftExpr -> Expr -> Expr
+substExpr name le (ELeftExpr e) = ELeftExpr (substLeft name le e)
+substExpr name le (ELetExpr binds body) =
+  ELetExpr (map substBind binds) body'
   where
-    matching cs =
-      [ le
-      | FunClause (PLeftExpr (PDataType (LitBit (Bit b')))) (ELeftExpr le) <- cs
-      , b' == b
-      ]
+    substBind (pat, rhs) = (pat, substExpr name le rhs)
+    body'
+      | any (patBinds name . fst) binds = body
+      | otherwise = substExpr name le body
+substExpr name le (ECase scrut arms) =
+  ECase (substExpr name le scrut) (map substArm arms)
+  where
+    substArm (pat, e)
+      | leftBinds name pat = (pat, e)
+      | otherwise = (pat, substExpr name le e)
+
+substLeft :: Identifier -> LeftExpr -> LeftExpr -> LeftExpr
+substLeft name le (PVar y)
+  | name == y = le
+  | otherwise = PVar y
+substLeft name le (PCons a b) = PCons (substLeft name le a) (substLeft name le b)
+substLeft name le (PTuple es) = PTuple (map (substLeft name le) es)
+substLeft name le (PAppFunction f a) = PAppFunction f (substLeft name le a)
+substLeft _ _ other = other
+
+patBinds :: Identifier -> Pattern -> Bool
+patBinds name (PLeftExpr le) = leftBinds name le
+patBinds _ PNoArg = False
+
+leftBinds :: Identifier -> LeftExpr -> Bool
+leftBinds name (PVar y) = name == y
+leftBinds name (PCons a b) = leftBinds name a || leftBinds name b
+leftBinds name (PTuple es) = any (leftBinds name) es
+leftBinds _ _ = False
 
 unifyExpr :: M.Map Identifier LeftExpr -> Expr -> Expr -> Maybe (M.Map Identifier LeftExpr)
 unifyExpr sub (ELeftExpr a) (ELeftExpr b) = unifyLeft sub a b
@@ -264,7 +303,7 @@ unifyExpr _ _ _ = Nothing
 unifyLeft :: M.Map Identifier LeftExpr -> LeftExpr -> LeftExpr -> Maybe (M.Map Identifier LeftExpr)
 unifyLeft sub a b = go (chase sub a) (chase sub b)
   where
-    go (PAppFunction "meas" _) t
+    go (PAppFunction "meas" _) t -- TODO: Change these when new funcApplication in TypedAST is implemented
       | atomic t = Just sub
     go t (PAppFunction "meas" _)
       | atomic t = Just sub
