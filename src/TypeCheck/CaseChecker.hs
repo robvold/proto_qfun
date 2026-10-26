@@ -174,17 +174,24 @@ vecSlots _ _ = Nothing
 
 checkResults :: [Expr] -> TC ()
 checkResults rhss = do
-  leaves <- traverse (reduceExpr []) (concatMap flatten rhss)
+  leaves <- concat <$> traverse (split []) rhss
   when (anyOverlap leaves) $
     throwTC OverlappingArms
   where
-    -- Nested case becomes one leaf per arm
-    flatten (ECase _ arms) = concatMap (flatten . snd) arms
-    flatten e = [e]
-
     anyOverlap [] = False
     anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e e')) es || anyOverlap es
 
+-- Every arm of a remaining case is a possible result.
+-- A let that could not be removed may still wrap that case.
+split :: Seen -> Expr -> TC [Expr]
+split seen expr = do
+  reduced <- reduceExpr seen expr
+  case reduced of
+    ECase _ arms -> concat <$> traverse (split seen . snd) arms
+    ELetExpr _ body -> split seen body
+    other -> pure [other]
+
+-- Simplify an expression. A case on a known bit continues into that arm.
 reduceExpr :: Seen -> Expr -> TC Expr
 reduceExpr seen (ELeftExpr le) = ELeftExpr <$> reduceLeft seen le
 reduceExpr seen (ELetExpr binds body) = do
@@ -196,8 +203,11 @@ reduceExpr seen (ELetExpr binds body) = do
       pure (ELetExpr kept body')
 reduceExpr seen (ECase scrut arms) = do
   scrut' <- reduceExpr seen scrut
-  arms' <- traverse (\(pat, body) -> (,) pat <$> reduceExpr seen body) arms
-  pure (ECase scrut' arms')
+  case scrut' of
+    ELeftExpr le
+      | Just body <- matchingArm le arms ->
+          reduceExpr seen body
+    _ -> pure (ECase scrut' arms)
 
 reduceLeft :: Seen -> LeftExpr -> TC LeftExpr
 reduceLeft seen (PAppFunction name arg) = do
@@ -231,9 +241,17 @@ matchingClause :: LeftExpr -> [FunClause] -> Maybe ([(Identifier, LeftExpr)], Ex
 matchingClause _ [] = Nothing
 matchingClause arg (FunClause (PLeftExpr pat) rhs : rest) =
   case matchLeft pat arg of
-    Just binds -> Just (binds, rhs)
+    Just bindings -> Just (bindings, rhs)
     Nothing    -> matchingClause arg rest
 matchingClause arg (_ : rest) = matchingClause arg rest
+
+-- The first arm whose pattern matches. A variable scrutinee matches none of the literal arms.
+matchingArm :: LeftExpr -> [(LeftExpr, Expr)] -> Maybe Expr
+matchingArm _ [] = Nothing
+matchingArm arg ((pat, body) : rest) =
+  case matchLeft pat arg of
+    Just bindings -> Just (applyBinds bindings body)
+    Nothing -> matchingArm arg rest
 
 matchLeft :: LeftExpr -> LeftExpr -> Maybe [(Identifier, LeftExpr)]
 matchLeft (PVar x) arg = Just [(x, arg)]
