@@ -194,6 +194,11 @@ tests =
             case typeCheck bitNotClausesProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
+        , testCase "let x = not 1 in case x of 0 -> x and 1 -> x overlaps 0" $
+            case typeCheck letNotCaseOverlapsZeroProgram of
+            Left OverlappingArms -> pure ()
+            Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+            Right _ -> assertFailure "expected overlapping results"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -859,6 +864,52 @@ twoQubitClausesProgram =
             , FunClause
                 { clauseParams = PLeftExpr (PName "p")
                 , clauseRhs = ELeftExpr (PName "p")
+                }
+            ]
+        }
+    ]
+
+-- Test case for:
+-- not : Bit <-> Bit
+-- not b = case b of { 0 -> 1; 1 -> 0 }
+-- f : Bit <-> Bit
+-- f b =
+--   let x = not 1 in
+--     case b of
+--       0 -> x
+--       1 -> 0
+
+letNotCaseOverlapsZeroProgram :: Program
+letNotCaseOverlapsZeroProgram =
+  Program
+    [ Decl
+        { declIdentifier = "not"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "b")
+                , clauseRhs =
+                    ECase (ELeftExpr (PName "b"))
+                      [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 1))
+                      , (PLitUnresolved 1, ELeftExpr (PLitUnresolved 0))
+                      ]
+                }
+            ]
+        }
+    , Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "b")
+                , clauseRhs =
+                    ELet
+                      [ (PName "x", ELeftExpr (PApply "not" (PLitUnresolved 1))) ]
+                      (ECase (ELeftExpr (PName "b"))
+                        [ (PLitUnresolved 0, ELeftExpr (PName "x"))
+                        , (PLitUnresolved 1, ELeftExpr (PName "x"))
+                        ]
+                      )
                 }
             ]
         }
