@@ -204,6 +204,11 @@ tests =
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping results"
+        , testCase "(0, b) and (0, not b) overlap, b differs per arm" $
+            case typeCheck sameNameOverlapProgram of
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+              Right _ -> assertFailure "expected overlapping results, but passed the TypeChecker"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -212,6 +217,22 @@ tests =
 
 qubit :: TypeExpr
 qubit = TPrim TQubit
+
+notFunction :: Decl
+notFunction = Decl
+        { declIdentifier = "not"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "b")
+                , clauseRhs =
+                    ECase (ELeftExpr (PName "b"))
+                      [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 1))
+                      , (PLitUnresolved 1, ELeftExpr (PLitUnresolved 0))
+                      ]
+                }
+            ]
+        }
 
 -- | Extract the RHS of the sole clause of a program. Helper function for tests.
 soleClauseRhs :: TypedAST.Program -> TypedAST.Expr
@@ -750,27 +771,12 @@ sameBitCaseProgram =
     ]
 
 
--- not 0 = 1
--- not 1 = 0
 -- f 0 = 0
 -- f 1 = let x = not 1 in x
 letNotOverlapsZeroProgram :: Program
 letNotOverlapsZeroProgram =
   Program
-    [ Decl
-        { declIdentifier = "not"
-        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
-        , declClauses =
-            [ FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 0)
-                , clauseRhs = ELeftExpr (PLitUnresolved 1)
-                }
-            , FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 1)
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
-                }
-            ]
-        }
+    [ notFunction
     , Decl
         { declIdentifier = "f"
         , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
@@ -790,29 +796,14 @@ letNotOverlapsZeroProgram =
         }
     ]
 
--- not :: Bit <-> Bit
--- not 0 = 1
--- not 1 = 0
+
 -- bad :: Bit <-> Bit
 -- bad 0 = not 1
 -- bad 1 = 0
 notOverlapsZeroProgram :: Program
 notOverlapsZeroProgram =
   Program
-    [ Decl
-        { declIdentifier = "not"
-        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
-        , declClauses =
-            [ FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 0)
-                , clauseRhs = ELeftExpr (PLitUnresolved 1)
-                }
-            , FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 1)
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
-                }
-            ]
-        }
+    [ notFunction
     , Decl
         { declIdentifier = "bad"
         , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
@@ -835,20 +826,7 @@ notOverlapsZeroProgram =
 bitNotClausesProgram :: Program
 bitNotClausesProgram =
   Program
-    [ Decl
-        { declIdentifier = "ok"
-        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
-        , declClauses =
-            [ FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 0)
-                , clauseRhs = ELeftExpr (PLitUnresolved 1)
-                }
-            , FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 1)
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
-                }
-            ]
-        }
+    [ notFunction
     ]
 
 
@@ -874,9 +852,7 @@ twoQubitClausesProgram =
         }
     ]
 
--- Test case for:
--- not : Bit <-> Bit
--- not b = case b of { 0 -> 1; 1 -> 0 }
+
 -- f : Bit <-> Bit
 -- f b =
 --   let x = not 1 in
@@ -887,20 +863,7 @@ twoQubitClausesProgram =
 letNotCaseOverlapsZeroProgram :: Program
 letNotCaseOverlapsZeroProgram =
   Program
-    [ Decl
-        { declIdentifier = "not"
-        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
-        , declClauses =
-            [ FunClause
-                { clauseParams = PLeftExpr (PName "b")
-                , clauseRhs =
-                    ECase (ELeftExpr (PName "b"))
-                      [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 1))
-                      , (PLitUnresolved 1, ELeftExpr (PLitUnresolved 0))
-                      ]
-                }
-            ]
-        }
+    [ notFunction
     , Decl
         { declIdentifier = "f"
         , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
@@ -948,6 +911,33 @@ letCaseOverlapsZeroProgram =
             ]
         }
     ]
+
+-- f :: (Bit, Bit) <-> (Bit, Bit)
+-- f (b, c) = case c of
+--   0 -> (0, b)
+--   1 -> (0, not b)
+-- (b = 1, c = 0) and (b = 0, c = 1) both give (0, 1).
+sameNameOverlapProgram :: Program
+sameNameOverlapProgram =
+  Program
+    [ notFunction
+    , Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction bit2 bit2
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "b", PName "c"])
+                , clauseRhs =
+                    ECase (ELeftExpr (PName "c"))
+                      [ (PLitUnresolved 0, ELeftExpr (PTuple [PLitUnresolved 0, PName "b"]))
+                      , (PLitUnresolved 1, ELeftExpr (PTuple [PLitUnresolved 0, PApply "not" (PName "b")]))
+                      ]
+                }
+            ]
+        }
+    ]
+  where
+    bit2 = TTuple [TPrim TBit, TPrim TBit]
 
 bit4Cons :: LeftExpr -> LeftExpr -> LeftExpr -> Pattern
 bit4Cons b0 b1 bs = PLeftExpr (PCons b0 (PCons b1 bs))
