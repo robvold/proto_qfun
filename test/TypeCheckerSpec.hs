@@ -209,6 +209,10 @@ tests =
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping results, but passed the TypeChecker"
+        , testCase "let b' = case c of 0 -> b; 1 -> not b in (c, b') typechecks" $
+            case typeCheck bitCnotProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -932,6 +936,43 @@ sameNameOverlapProgram =
                       [ (PLitUnresolved 0, ELeftExpr (PTuple [PLitUnresolved 0, PName "b"]))
                       , (PLitUnresolved 1, ELeftExpr (PTuple [PLitUnresolved 0, PApply "not" (PName "b")]))
                       ]
+                }
+            ]
+        }
+    ]
+  where
+    bit2 = TTuple [TPrim TBit, TPrim TBit]
+
+
+-- This function is not atomically reversible, 
+-- therefore I have to make a decision about if I should allow it to typecheck.
+-- It looks somewhat like Jeapordy
+-- f :: (Bit, Bit) <-> (Bit, Bit)
+-- f (c, b) =
+--   let b' = case c of
+--              0 -> b
+--              1 -> not b
+--   in (c, b')
+bitCnotProgram :: Program
+bitCnotProgram =
+  Program
+    [ notFunction
+    , Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction bit2 bit2
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "c", PName "b"])
+                , clauseRhs =
+                    ELet
+                      [ ( PName "b'"
+                        , ECase (ELeftExpr (PName "c"))
+                            [ (PLitUnresolved 0, ELeftExpr (PName "b"))
+                            , (PLitUnresolved 1, ELeftExpr (PApply "not" (PName "b")))
+                            ]
+                        )
+                      ]
+                      (ELeftExpr (PTuple [PName "c", PName "b'"]))
                 }
             ]
         }
