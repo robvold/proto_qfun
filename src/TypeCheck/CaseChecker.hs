@@ -12,28 +12,44 @@ import Data.Maybe (isJust)
 import Control.Monad (when, foldM, zipWithM)
 import Control.Monad.State (gets)
 
-
 --------------------------------------------------------------------------------
 -- Exported functions
 --------------------------------------------------------------------------------
 
 checkDeclCoverage :: Decl -> TC Decl
 checkDeclCoverage decl = do
+  let clauses = declClauses decl
+      patternList = map clauseParams clauses
+      inType = inputType (declType decl)
   checkPatternCoverage inType patternList
-  checkedRhsList <- checkResults rhsList
-  pure decl { declClauses = zipWith setRhs clauses checkedRhsList }
+  let merged = [clausesToCase clauses]
+      rhsList = map clauseRhs merged
+  rhss' <- checkResults rhsList
+  pure decl { declClauses = zipWith setRhs merged rhss' }
   where
-    clauses = declClauses decl
-    patternList = map clauseParams clauses
-    rhsList = map clauseRhs clauses
-    inType = inputType (declType decl)
     setRhs clause rhs = clause { clauseRhs = rhs }
 
--- Patterns of one case, or of one declaration's clauses.
--- Results are checked once, from checkDeclCoverage, when every decl is stored.
+
 checkPatternCoverage :: Maybe TypeExpr -> [Pattern] -> TC ()
 checkPatternCoverage mInput pats =
   checkPatterns mInput pats
+
+--------------------------------------------------------------------------------
+-- Helper functions
+--------------------------------------------------------------------------------
+
+-- One argument clause per function. The patterns become the arms of a case on the argument.
+clausesToCase :: [FunClause] -> FunClause
+clausesToCase clauses
+  | length clauses > 1 = 
+    case traverse clauseArm clauses of
+      Just arms -> FunClause (PLeftExpr (PVar argName)) (ECase (ELeftExpr (PVar argName)) arms)
+      Nothing -> clauses !! 0
+  | otherwise = clauses !! 0
+  where
+    argName = "#" -- not a source identifier, so it cannot clash with a name in an arm
+    clauseArm (FunClause (PLeftExpr pat) rhs) = Just (pat, rhs)
+    clauseArm _ = Nothing
 
 --------------------------------------------------------------------------------
 -- Exhaustive and orthogonality checking of patterns
@@ -169,14 +185,12 @@ vecSlots _ _ = Nothing
 -- Exhaustive and orthogonality checking of RHS/expression coverage
 --------------------------------------------------------------------------------
 
--- Reduce each clause body, reject overlapping leaves, and return those bodies.
+-- Reduce the clause body, reject overlapping leaves, and return that body.
 checkResults :: [Expr] -> TC [Expr]
 checkResults rhss = do
   reduced <- traverse (reduceExpr []) rhss
-  leaves <- traverse split reduced
-  orthogonalLeaves $ concat leaves
+  mapM_ orthogonal reduced
   pure reduced
-
 
 split :: Expr -> TC [Expr]
 split (ECase scrut arms) = do
@@ -188,10 +202,8 @@ split (ELetExpr binds body) = do
 split other = pure [other]
 
 orthogonal :: Expr -> TC ()
-orthogonal expr = split expr >>= orthogonalLeaves
-
-orthogonalLeaves :: [Expr] -> TC ()
-orthogonalLeaves leaves =
+orthogonal expr = do
+  leaves <- split expr
   when (anyOverlap leaves) $
     throwTC OverlappingArms
   where

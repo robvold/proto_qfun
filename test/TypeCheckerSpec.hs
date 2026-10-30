@@ -213,6 +213,10 @@ tests =
             case typeCheck bitCnotProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
+        , testCase "f 0:qs = 1:qs and f 1:qs = 0:qs typechecks" $
+            case typeCheck bit4MultiClauseProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -979,6 +983,28 @@ bitCnotProgram =
     ]
   where
     bit2 = TTuple [TPrim TBit, TPrim TBit]
+
+-- f :: Bit[4] <-> Bit[4]
+-- f 0:qs = 1:qs
+-- f 1:qs = 0:qs
+bit4MultiClauseProgram :: Program
+bit4MultiClauseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TVec (TPrim TBit) 4) (TVec (TPrim TBit) 4)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PCons (PLitUnresolved 0) (PName "qs"))
+                , clauseRhs = ELeftExpr (PCons (PLitUnresolved 1) (PName "qs"))
+                }
+            , FunClause
+                { clauseParams = PLeftExpr (PCons (PLitUnresolved 1) (PName "qs"))
+                , clauseRhs = ELeftExpr (PCons (PLitUnresolved 0) (PName "qs"))
+                }
+            ]
+        }
+    ]
 
 bit4Cons :: LeftExpr -> LeftExpr -> LeftExpr -> Pattern
 bit4Cons b0 b1 bs = PLeftExpr (PCons b0 (PCons b1 bs))
