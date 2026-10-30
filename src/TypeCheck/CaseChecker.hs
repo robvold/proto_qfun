@@ -17,15 +17,17 @@ import Control.Monad.State (gets)
 -- Exported functions
 --------------------------------------------------------------------------------
 
-checkDeclCoverage :: Decl -> TC ()
+checkDeclCoverage :: Decl -> TC Decl
 checkDeclCoverage decl = do
   checkPatternCoverage inType patternList
-  checkResults rhsList
+  checkedRhsList <- checkResults rhsList
+  pure decl { declClauses = zipWith setRhs clauses checkedRhsList }
   where
     clauses = declClauses decl
     patternList = map clauseParams clauses
     rhsList = map clauseRhs clauses
     inType = inputType (declType decl)
+    setRhs clause rhs = clause { clauseRhs = rhs }
 
 -- Patterns of one case, or of one declaration's clauses.
 -- Results are checked once, from checkDeclCoverage, when every decl is stored.
@@ -63,11 +65,6 @@ checkPatternCoverage mInput pats =
 -- f 0 : bs = 1 : bs
 -- f 1 : bs = 0 : bs
 
-
-inputType :: FunctionTypeExpression -> Maybe TypeExpr
-inputType (TReversibleFunction t _) = Just t
-inputType (TNonReversibleFunction t _) = Just t
-inputType (TNonReversibleFunctionNoArg _) = Nothing
 
 -- Total classical bits. Qubits and other fields contribute 0.
 bitWidth :: TypeExpr -> Integer
@@ -172,24 +169,34 @@ vecSlots _ _ = Nothing
 -- Exhaustive and orthogonality checking of RHS/expression coverage
 --------------------------------------------------------------------------------
 
-checkResults :: [Expr] -> TC ()
+-- Reduce each clause body, reject overlapping leaves, and return those bodies.
+checkResults :: [Expr] -> TC [Expr]
 checkResults rhss = do
-  leaves <- concat <$> traverse (split []) rhss
+  reduced <- traverse (reduceExpr []) rhss
+  leaves <- traverse split reduced
+  orthogonalLeaves $ concat leaves
+  pure reduced
+
+
+split :: Expr -> TC [Expr]
+split (ECase scrut arms) = do
+  orthogonal scrut
+  concat <$> traverse (split . snd) arms
+split (ELetExpr binds body) = do
+  mapM_ (orthogonal . snd) binds
+  split body
+split other = pure [other]
+
+orthogonal :: Expr -> TC ()
+orthogonal expr = split expr >>= orthogonalLeaves
+
+orthogonalLeaves :: [Expr] -> TC ()
+orthogonalLeaves leaves =
   when (anyOverlap leaves) $
     throwTC OverlappingArms
   where
     anyOverlap [] = False
     anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e e')) es || anyOverlap es
-
--- Every arm of a remaining case is a possible result.
--- A let that could not be removed may still wrap that case.
-split :: Seen -> Expr -> TC [Expr]
-split seen expr = do
-  reduced <- reduceExpr seen expr
-  case reduced of
-    ECase _ arms -> concat <$> traverse (split seen . snd) arms
-    ELetExpr _ body -> split seen body
-    other -> pure [other]
 
 -- Simplify an expression. A case on a known bit continues into that arm.
 reduceExpr :: Seen -> Expr -> TC Expr
@@ -205,9 +212,9 @@ reduceExpr seen (ECase scrut arms) = do
   scrut' <- reduceExpr seen scrut
   case scrut' of
     ELeftExpr le
-      | Just body <- matchingArm le arms ->
-          reduceExpr seen body
-    _ -> pure (ECase scrut' arms)
+      | Just leaf <- matchingArm le arms ->
+          reduceExpr seen leaf
+    _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr seen leaf) arms
 
 reduceLeft :: Seen -> LeftExpr -> TC LeftExpr
 reduceLeft seen (PAppFunction name arg) = do
@@ -245,13 +252,19 @@ matchingClause arg (FunClause (PLeftExpr pat) rhs : rest) =
     Nothing    -> matchingClause arg rest
 matchingClause arg (_ : rest) = matchingClause arg rest
 
--- The first arm whose pattern matches. A variable scrutinee matches none of the literal arms.
 matchingArm :: LeftExpr -> [(LeftExpr, Expr)] -> Maybe Expr
-matchingArm _ [] = Nothing
-matchingArm arg ((pat, body) : rest) =
-  case matchLeft pat arg of
-    Just bindings -> Just (applyBinds bindings body)
-    Nothing -> matchingArm arg rest
+matchingArm scrutinee arms = do
+  bits <- concreteBits scrutinee
+  case [leaf | (pat, leaf) <- arms, concreteBits pat == Just bits] of
+    [leaf] -> Just leaf
+    _ -> Nothing
+
+concreteBits :: LeftExpr -> Maybe [Bool]
+concreteBits (PDataType (LitBit (Bit b))) = Just [b]
+concreteBits PNil = Just []
+concreteBits (PCons a b) = (++) <$> concreteBits a <*> concreteBits b
+concreteBits (PTuple es) = concat <$> traverse concreteBits es
+concreteBits _ = Nothing
 
 matchLeft :: LeftExpr -> LeftExpr -> Maybe [(Identifier, LeftExpr)]
 matchLeft (PVar x) arg = Just [(x, arg)]
@@ -278,9 +291,9 @@ substExpr name le (ELetExpr binds body) =
 substExpr name le (ECase scrut arms) =
   ECase (substExpr name le scrut) (map substArm arms)
   where
-    substArm (pat, e)
-      | leftBinds name pat = (pat, e)
-      | otherwise = (pat, substExpr name le e)
+    substArm (pat, leaf)
+      | leftBinds name pat = (pat, leaf)
+      | otherwise = (pat, substExpr name le leaf)
 
 substLeft :: Identifier -> LeftExpr -> LeftExpr -> LeftExpr
 substLeft name le (PVar y)
@@ -314,14 +327,10 @@ unifyExpr sub (ELetExpr bs1 e1) (ELetExpr bs2 e2)
         (PNoArg, PNoArg) -> Just s'
         (PLeftExpr a, PLeftExpr b) -> unifyLeft s' a b
         _ -> Nothing
-unifyExpr sub (ECase s1 as1) (ECase s2 as2)
-  | length as1 == length as2 = do
+unifyExpr sub (ECase s1 arms1) (ECase s2 arms2)
+  | length arms1 == length arms2 = do
       sub' <- unifyExpr sub s1 s2
-      foldM unifyArm sub' (zip as1 as2)
-  where
-    unifyArm s ((p1, e1), (p2, e2)) = do
-      s' <- unifyLeft s p1 p2
-      unifyExpr s' e1 e2
+      foldM (\s ((_, leaf1), (_, leaf2)) -> unifyExpr s leaf1 leaf2) sub' (zip arms1 arms2)
 unifyExpr _ _ _ = Nothing
 
 unifyLeft :: M.Map Identifier LeftExpr -> LeftExpr -> LeftExpr -> Maybe (M.Map Identifier LeftExpr)
@@ -388,3 +397,7 @@ occurs sub x t =
     PAppFunction _ a -> occurs sub x a
     _ -> False
 
+inputType :: FunctionTypeExpression -> Maybe TypeExpr
+inputType (TReversibleFunction t _) = Just t
+inputType (TNonReversibleFunction t _) = Just t
+inputType (TNonReversibleFunctionNoArg _) = Nothing

@@ -199,6 +199,11 @@ tests =
             Left OverlappingArms -> pure ()
             Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
             Right _ -> assertFailure "expected overlapping results"
+        , testCase "let y = case b of 0 -> 0 and 1 -> 0 in y overlaps 0" $
+            case typeCheck letCaseOverlapsZeroProgram of
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+              Right _ -> assertFailure "expected overlapping results"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -910,6 +915,35 @@ letNotCaseOverlapsZeroProgram =
                         , (PLitUnresolved 1, ELeftExpr (PName "x"))
                         ]
                       )
+                }
+            ]
+        }
+    ]
+
+-- f :: Nat <-> Nat
+-- f b = let y = case b of
+--                 0 -> 0
+--                 1 -> 0
+--       in y
+letCaseOverlapsZeroProgram :: Program
+letCaseOverlapsZeroProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TPrim TNat) (TPrim TNat)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "b")
+                , clauseRhs =
+                    ELet
+                      [ ( PName "y"
+                        , ECase (ELeftExpr (PName "b"))
+                            [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 0))
+                            , (PLitUnresolved 1, ELeftExpr (PLitUnresolved 0))
+                            ]
+                        )
+                      ]
+                      (ELeftExpr (PName "y"))
                 }
             ]
         }

@@ -198,16 +198,10 @@ compileBitCase decls scrut arms = do
   case rows of
     [] -> throwC (InvalidCaseError "empty case")
     ((ctrls, _, _) : rest) -> do
-      unless (all (\(cs, _, _) -> cs == ctrls) rest) $ -- Check that all arms have the same control bits
+      unless (all (\(cs, _, _) -> cs == ctrls) rest) $
         unsupported "nested case arms must scrutinee the same bits in the same order"
-      let k = length ctrls
-      when (k == 0) $ throwC (InvalidCaseError "case scrutinee must be one or more bits")
-      unless (length rows == 2 ^ k) $
-        unsupported "incomplete bit-case (missing 0/1 arms)"
-      let paths = map (\(_, p, _) -> p) rows -- Extract the bit paths from the flattened table
-      unless (length (Map.fromList [(p, ()) | p <- paths]) == 2 ^ k) $
-        unsupported "case on bits: duplicate or missing bit-path arms"
-      leaves <- traverse (\(path, body) -> (path,) <$> classifyLeaf decls path body) [(p, e) | (_, p, e) <- rows]
+      when (null ctrls) $ throwC (InvalidCaseError "case scrutinee must be one or more bits")
+      leaves <- traverse (\(_, path, body) -> (path,) <$> classifyLeaf decls path body) rows
       emitDirectSumCase ctrls leaves
 
 -- | Flatten nested bit-@case@ and list patterns into @(control wires, bit path, leaf)@.
@@ -215,7 +209,8 @@ compileBitCase decls scrut arms = do
 flattenCase :: DeclMap -> [Int] -> [Bool] -> T.Expr -> Comp [([Int], [Bool], T.Expr)]
 flattenCase decls prefixWires prefixBits expr = case expr of
   T.ECase scrut arms -> do
-    cs <- expectBits "case scrutinee" =<< compileExpr decls scrut
+    scrutValue <- compileExpr decls scrut
+    cs <- expectBits "case scrutinee" scrutValue
     when (null cs) $ throwC (InvalidCaseError "case scrutinee must be one or more bits")
     concat <$> traverse (flattenArm cs) arms
   T.ELetExpr binds body -> do
@@ -235,10 +230,9 @@ flattenCase decls prefixWires prefixBits expr = case expr of
 bitPathFromPat :: T.LeftExpr -> Comp [Bool]
 bitPathFromPat le = case bitPath le of
   Just bs -> pure bs
-  Nothing -> unsupported "case on non-bit patterns (bit literals or lists of bits only)"
+  Nothing -> unsupported "variable bit in case arm is not compiled yet"
 
--- | Extract the maybe bit path from a left expression, encoding the path chosen from the different arms
--- of the case.
+-- Bit literals from a left expression.
 bitPath :: T.LeftExpr -> Maybe [Bool]
 bitPath (T.PDataType (T.LitBit (Bit b))) = Just [b]
 bitPath T.PNil = Just []

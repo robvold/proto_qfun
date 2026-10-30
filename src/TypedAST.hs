@@ -65,7 +65,7 @@ data LeftExpr
   | PCons LeftExpr LeftExpr -- list cons (x:xs)
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
-  | PDataType DataType -- constructor application, e.g. @Zero@ or @Succ Zero@
+  | PDataType DataType
   | PAppFunction Identifier LeftExpr -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
   | PAppFunctionNoArg Identifier -- quantumTeleport
   deriving (Eq, Show)
@@ -79,7 +79,7 @@ data DataType
 -- | Surface expressions
 data Expr
   = ELetExpr [(Pattern, Expr)] Expr
-  | ECase Expr [(LeftExpr, Expr)] -- case arm binders are left-expression patterns
-  | ELeftExpr (LeftExpr) -- variables, literals, lists, tuples
+  | ECase Expr [(LeftExpr, Expr)]
+  | ELeftExpr LeftExpr
   deriving (Eq, Show)
 
