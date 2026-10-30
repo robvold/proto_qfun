@@ -196,7 +196,20 @@ orthogonalLeaves leaves =
     throwTC OverlappingArms
   where
     anyOverlap [] = False
-    anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e e')) es || anyOverlap es
+    anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e (apart e'))) es || anyOverlap es
+
+-- Case arms are different inputs, so a name in one leaf is not the same binding as in another.
+apart :: Expr -> Expr
+apart (ELeftExpr le) =
+  ELeftExpr (foldl (\leftExpr varName -> substLeft varName (PVar (varName ++ "#")) leftExpr) le (leftVars le))
+apart e = e
+
+leftVars :: LeftExpr -> [Identifier]
+leftVars (PVar var) = [var]
+leftVars (PCons a b) = leftVars a ++ leftVars b
+leftVars (PTuple es) = concatMap leftVars es
+leftVars (PAppFunction _ a) = leftVars a
+leftVars _ = []
 
 -- Simplify an expression. A case on a known bit continues into that arm.
 reduceExpr :: Seen -> Expr -> TC Expr

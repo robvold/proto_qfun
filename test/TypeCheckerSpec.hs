@@ -204,7 +204,7 @@ tests =
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping results"
-        , testCase "(0, b) and (0, not b) overlap, b differs per arm" $
+        , testCase "case c of 0 -> (0, b) and 1 -> (0, not b) overlap, b differs per arm" $
             case typeCheck sameNameOverlapProgram of
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
