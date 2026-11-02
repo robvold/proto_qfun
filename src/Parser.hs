@@ -1,4 +1,4 @@
-module Parser (parseTensorLang) where
+module Parser (parseProtoQfun) where
 
 import AST
   ( Decl (..),
@@ -277,8 +277,8 @@ pFunClauseParam =
 pProgram :: Parser Program
 pProgram = Program <$> many (pDecl <* spaceOrLineComment)
 
-parseTensorLang :: FilePath -> String -> Either String Program
-parseTensorLang filename input =
+parseProtoQfun :: FilePath -> String -> Either String Program
+parseProtoQfun filename input =
   case parse (spaceOrLineComment *> pProgram <* eof) filename input of
     Left err -> Left (errorBundlePretty err)
     Right prog -> Right prog

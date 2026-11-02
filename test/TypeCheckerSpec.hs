@@ -2,7 +2,7 @@ module Main (main) where
 
 import AST
 import Data.List (isInfixOf)
-import Parser (parseTensorLang)
+import Parser (parseProtoQfun)
 import System.Directory (listDirectory)
 import System.FilePath ((</>), takeExtension)
 import Test.Tasty (TestTree, defaultMain, testGroup)
@@ -1016,7 +1016,7 @@ checkExample :: FilePath -> IO ()
 checkExample fname = do
   let path = "example_programs" </> fname
   source <- readFile path
-  case parseTensorLang path source of
+  case parseProtoQfun path source of
     Left err -> assertFailure ("parse " ++ path ++ ": " ++ err)
     Right prog ->
       case typeCheck prog of

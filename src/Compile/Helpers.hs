@@ -4,7 +4,7 @@ module Compile.Helpers (
   at1,
   cxAt,
   ccxAt,
-  dsSelect,
+  dsBits,
   composeFull,
 ) where
 
@@ -52,42 +52,25 @@ composeFull :: Int -> [QOp] -> QOp
 composeFull n [] = Id n
 composeFull _ gs = foldl1 (>:) gs -- Left-to-right composition
 
--- | Nested DirectSum of full-width (@n@-qubit) arm unitaries, controls in list order.
--- Each table entry must be identity on the control wires.
-dsSelect :: Int -> [Int] -> Map.Map [Bool] QOp -> Either CompileError QOp
-dsSelect n ctrls table = do
-  let k = length ctrls
-      others = [i | i <- [0 .. n - 1], i `notElem` ctrls]
-      ks = ctrls ++ others
-      toLocal u =
-        if ks == [0 .. n - 1]
-          then u
-          else Permute ks >: u >: Permute (invertPerm ks) -- Permute reorders the qubits in the register. You can view Permute as applying a sequence of swaps that rearrange wires/qubits to match the desired order.
-      fromLocal t =
-        if ks == [0 .. n - 1]
-          then t
-          else Permute (invertPerm ks) >: t >: Permute ks
-  tree <- buildTree toLocal k []
-  pure (fromLocal tree)
-  where
-    buildTree toLocal k prefix
-      | length prefix == k = do
-          let u = Map.findWithDefault (Id n) prefix table
-          stripCtrls k (toLocal u)
-      | otherwise = do
-          a <- buildTree toLocal k (prefix ++ [False])
-          b <- buildTree toLocal k (prefix ++ [True])
-          unlessEqWidth a b
-          pure (DirectSum a b)
-
-unlessEqWidth :: QOp -> QOp -> Either CompileError ()
-unlessEqWidth a b
-  | op_qubits a == op_qubits b = Right ()
-  | otherwise = Left (CompileBugError "DirectSum arms have different widths")
+-- | DirectSum on these control wires, first wire outermost.
+-- Move them to the front, drop them from each arm, nest one DirectSum per wire, move them back.
+dsBits :: Int -> [Int] -> [([Bool], QOp)] -> Either CompileError QOp
+dsBits n ctrls arms =
+  let ks = ctrls ++ [i | i <- [0 .. n - 1], i `notElem` ctrls]
+      k = length ctrls
+      place p u
+        | ks == [0 .. n - 1] = u
+        | otherwise = Permute p >: u >: Permute (invertPerm p)
+      leaf p = case [u | (q, u) <- arms, q == p] of
+        u : _ -> stripCtrls k (place ks u)
+        [] -> Right (Id (n - k))
+      tree 0 p = leaf p
+      tree m p = DirectSum <$> tree (m - 1) (p ++ [False]) <*> tree (m - 1) (p ++ [True])
+   in place (invertPerm ks) <$> tree k []
 
 stripCtrls :: Int -> QOp -> Either CompileError QOp
 stripCtrls 0 u = Right u
-stripCtrls k u = stripCtrl u >>= stripCtrls (k - 1)
+stripCtrls i u = stripCtrl u >>= stripCtrls (i - 1)
 
 -- | Drop local qubit 0, which must be an identity factor.
 stripCtrl :: QOp -> Either CompileError QOp

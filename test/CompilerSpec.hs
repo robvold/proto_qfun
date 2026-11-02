@@ -8,7 +8,7 @@ import Compile.Eval
   )
 import Compiler (compile)
 import qualified HQP.QOp.Syntax as HQP
-import Parser (parseTensorLang)
+import Parser (parseProtoQfun)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import TypeChecker (typeCheck)
@@ -23,7 +23,7 @@ tests =
     [ testCase "quantumTeleport and quantumTeleport2 compile to the same HQP" $ do
         let path = "example_programs/quantum_teleportation.tl"
         src <- readFile path
-        case parseTensorLang path src of
+        case parseProtoQfun path src of
           Left err -> assertFailure err
           Right prog -> do
             nested <- compileEntry "quantumTeleport" prog
@@ -80,7 +80,7 @@ assertTwoBits hqp rng =
 compileFile :: FilePath -> IO HQP.Program
 compileFile path = do
   src <- readFile path
-  case parseTensorLang path src of
+  case parseProtoQfun path src of
     Left err -> assertFailure err
     Right prog ->
       case typeCheck prog of
