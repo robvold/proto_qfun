@@ -221,6 +221,7 @@ leftVars (PVar var) = [var]
 leftVars (PCons a b) = leftVars a ++ leftVars b
 leftVars (PTuple es) = concatMap leftVars es
 leftVars (PAppFunction _ a) = leftVars a
+leftVars (PBuiltin _ a) = leftVars a
 leftVars _ = []
 
 -- Simplify an expression. A case on a known bit continues into that arm.
@@ -242,6 +243,7 @@ reduceExpr seen (ECase scrut arms) = do
     _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr seen leaf) arms
 
 reduceLeft :: Seen -> LeftExpr -> TC LeftExpr
+reduceLeft seen (PBuiltin b arg) = PBuiltin b <$> reduceLeft seen arg
 reduceLeft seen (PAppFunction name arg) = do
   arg' <- reduceLeft seen arg
   clauses <- gets (M.lookup name . definedClauses)
@@ -327,6 +329,7 @@ substLeft name le (PVar y)
 substLeft name le (PCons a b) = PCons (substLeft name le a) (substLeft name le b)
 substLeft name le (PTuple es) = PTuple (map (substLeft name le) es)
 substLeft name le (PAppFunction f a) = PAppFunction f (substLeft name le a)
+substLeft name le (PBuiltin b a) = PBuiltin b (substLeft name le a)
 substLeft _ _ other = other
 
 patBinds :: Identifier -> Pattern -> Bool
@@ -361,12 +364,12 @@ unifyExpr _ _ _ = Nothing
 unifyLeft :: M.Map Identifier LeftExpr -> LeftExpr -> LeftExpr -> Maybe (M.Map Identifier LeftExpr)
 unifyLeft sub a b = go (chase sub a) (chase sub b)
   where
-    go (PAppFunction "meas" _) t -- TODO: Change these when new funcApplication in TypedAST is implemented
+    go (PBuiltin BMeas _) t
       | atomic t = Just sub
-    go t (PAppFunction "meas" _)
+    go t (PBuiltin BMeas _)
       | atomic t = Just sub
-    go (PAppFunction "measure" _) _ = Just sub
-    go _ (PAppFunction "measure" _) = Just sub
+    go (PBuiltin BMeasure _) _ = Just sub
+    go _ (PBuiltin BMeasure _) = Just sub
     go (PVar x) t = bind sub x t
     go t (PVar x) = bind sub x t
     go (PDataType d1) (PDataType d2)
@@ -381,6 +384,8 @@ unifyLeft sub a b = go (chase sub a) (chase sub b)
       | f == g = unifyLeft sub x y
     go (PAppFunctionNoArg f) (PAppFunctionNoArg g)
       | f == g = Just sub
+    go (PBuiltin tag x) (PBuiltin tag' y)
+      | tag == tag' = unifyLeft sub x y
     go _ _ = Nothing
 
     unifyMany s [] [] = Just s
@@ -420,6 +425,7 @@ occurs sub x t =
     PCons a b -> occurs sub x a || occurs sub x b
     PTuple es -> any (occurs sub x) es
     PAppFunction _ a -> occurs sub x a
+    PBuiltin _ a -> occurs sub x a
     _ -> False
 
 inputType :: FunctionTypeExpression -> Maybe TypeExpr

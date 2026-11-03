@@ -85,7 +85,7 @@ assertNoUnused = do
 isNonReversibleFunction :: T.Identifier -> TC Bool
 isNonReversibleFunction name = do
   decls <- gets declerations
-  pure $ case Map.lookup name decls `orElse` Map.lookup name builtins of
+  pure $ case Map.lookup name decls `orElse` fmap fst (Map.lookup name builtins) of
     Just (TReversibleFunction _ _) -> False
     Just _ -> True
     Nothing -> False
@@ -97,8 +97,8 @@ isNonReversibleFunction name = do
 -- In a -> body, record that a non-reversible calls was used (for should-be-<-> check).
 checkCall :: T.Identifier -> TC ()
 checkCall name = do
-  rev <- gets inReversibleContext
   nonRev <- isNonReversibleFunction name
+  rev <- gets inReversibleContext
   if rev
     then when nonRev $ throwTC (ReversibleCallError name)
     else when nonRev $ modify (\s -> s { usedNonReversible = True })
@@ -119,6 +119,8 @@ bindLeft (T.PTuple es) = mapM_ bindLeft es
 bindLeft (T.PDataType _) = pure ()
 bindLeft (T.PAppFunction name _) =
   throwTC (FunctionApplicationInPatternError name)
+bindLeft (T.PBuiltin b _) =
+  throwTC (FunctionApplicationInPatternError (show b))
 bindLeft (T.PAppFunctionNoArg name) =
   throwTC (FunctionApplicationInPatternError name)
 
@@ -165,6 +167,9 @@ checkLeft (T.PTuple es) = mapM_ checkLeft es
 checkLeft (T.PDataType _) = pure ()
 checkLeft (T.PAppFunction name arg) = do
   checkCall name
+  checkLeft arg
+checkLeft (T.PBuiltin b arg) = do
+  checkCall (show b)
   checkLeft arg
 checkLeft (T.PAppFunctionNoArg name) =
   checkCall name

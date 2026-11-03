@@ -57,8 +57,8 @@ tests =
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right prog ->
                 case soleClauseRhs prog of
-                  TypedAST.ELeftExpr (TypedAST.PAppFunction "qinit" (TypedAST.PDataType (TypedAST.LitNat n)))
-                    | n == Succ (Succ Zero) ->
+                  TypedAST.ELeftExpr (TypedAST.PBuiltin TypedAST.BQinit (TypedAST.PDataType (TypedAST.LitNat nat)))
+                    | nat == Succ (Succ Zero) ->
                         pure ()
                   other ->
                     assertFailure ("expected qinit (LitNat 2), got: " ++ show other)

@@ -11,6 +11,7 @@ module TypedAST (
   Expr (..),
   Pattern (..),
   DataType (..),
+  Builtin (..),
   Identifier,
 ) where
 
@@ -60,13 +61,46 @@ data Pattern
   | PNoArg -- pattern matching on a no-argument function, e.g. main = ...
   deriving (Eq, Show)
 
+-- | An operation that already exists in HQP. Aliases such as @CX@ and @CCX@ are collapsed when the call is typed.
+data Builtin
+  = BH
+  | BI
+  | BX
+  | BY
+  | BZ
+  | BS
+  | BT
+  | BCNOT
+  | BToffoli
+  | BMeas
+  | BMeasure
+  | BQinit
+  deriving Eq
+
+instance Show Builtin where
+  show b = case b of
+    BH -> "H"
+    BI -> "I"
+    BX -> "X"
+    BY -> "Y"
+    BZ -> "Z"
+    BS -> "S"
+    BT -> "T"
+    BCNOT -> "CNOT"
+    BToffoli -> "toffoli"
+    BMeas -> "meas"
+    BMeasure -> "measure"
+    BQinit -> "qinit"
+
+
 data LeftExpr
   = PVar Identifier -- Variable name (x)
   | PCons LeftExpr LeftExpr -- list cons (x:xs)
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
   | PDataType DataType
-  | PAppFunction Identifier LeftExpr -- Function application, e.g. @CNOT [q1, q2]@ or @I q2'@
+  | PBuiltin Builtin LeftExpr -- H, X, CNOT, meas, qinit, and the other HQP operations
+  | PAppFunction Identifier LeftExpr -- user function application, e.g. @not b@
   | PAppFunctionNoArg Identifier -- quantumTeleport
   deriving (Eq, Show)
 

@@ -53,7 +53,7 @@ lookupFunction name = do
   decls <- gets declerations
   case Map.lookup name decls of
     Just ty -> pure (Just ty)
-    Nothing -> pure (Map.lookup name builtins)
+    Nothing -> pure (fmap fst (Map.lookup name builtins))
 
 addVariable :: Identifier -> TypeExpr -> TC ()
 addVariable name ty = do
@@ -343,12 +343,12 @@ checkCallResult :: Identifier -> Maybe LeftExpr -> TC (TypeExpr, TypedAST.LeftEx
 checkCallResult "qinit" (Just arg) = do
   arg' <- checkLeftExpr (TPrim TNat) arg
   n <- expectClosedNat arg'
-  pure (TVec (TPrim TQubit) n, TypedAST.PAppFunction "qinit" arg')
+  pure (TVec (TPrim TQubit) n, TypedAST.PBuiltin TypedAST.BQinit arg')
 checkCallResult "measure" (Just arg) = do
   (argTy, arg') <- synthLeftExpr arg
   case argTy of
     TVec (TPrim TQubit) n ->
-      pure (TVec (TPrim TBit) n, TypedAST.PAppFunction "measure" arg')
+      pure (TVec (TPrim TBit) n, TypedAST.PBuiltin TypedAST.BMeasure arg')
     _ ->
       throwTC (FunctionArgumentTypeError "measure expects a qubit vector")
 checkCallResult name mArg = do
@@ -360,18 +360,20 @@ checkCallResult name mArg = do
       case (funTy, mArg) of
         (TNonReversibleFunctionNoArg out, Nothing) ->
           pure (out, TypedAST.PAppFunctionNoArg name)
-        (TNonReversibleFunctionNoArg _, Just _) ->
-          throwTC (FunctionArityError name NoArguments OneArgument)
         (TNonReversibleFunction inp out, Just arg) -> do
           arg' <- checkLeftExpr inp arg
-          pure (out, TypedAST.PAppFunction name arg')
+          pure (out, appNode name arg')
         (TReversibleFunction inp out, Just arg) -> do
           arg' <- checkLeftExpr inp arg
-          pure (out, TypedAST.PAppFunction name arg')
-        (TNonReversibleFunction _ _, Nothing) ->
+          pure (out, appNode name arg')
+        (TNonReversibleFunctionNoArg _, Just _) ->
+          throwTC (FunctionArityError name NoArguments OneArgument)
+        (_, _) ->
           throwTC (FunctionArityError name OneArgument NoArguments)
-        (TReversibleFunction _ _, Nothing) ->
-          throwTC (FunctionArityError name OneArgument NoArguments)
+  where
+    appNode fun argNode = case Map.lookup fun builtins of
+      Just (_, Just tag) -> TypedAST.PBuiltin tag argNode
+      _ -> TypedAST.PAppFunction fun argNode
 
 expectClosedNat :: TypedAST.LeftExpr -> TC Integer
 expectClosedNat (TypedAST.PDataType (TypedAST.LitNat nat)) =

@@ -67,6 +67,7 @@ compileLeft decls lExpr = case lExpr of
       _ ->
         throwC (ValueKindMismatchError "cons" (valueKind va) (valueKind vb))
   T.PTuple xs -> VTuple <$> traverse (compileLeft decls) xs
+  T.PBuiltin b arg -> compileBuiltin decls b arg
   T.PAppFunctionNoArg name -> compileAppNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
 
@@ -76,73 +77,73 @@ compileAppNoArg decls name =
     Just d -> callUserNoArg decls d
     Nothing -> throwC (UnknownFunctionError name)
 
-compileApp :: DeclMap -> T.Identifier -> T.LeftExpr -> Comp Value
-compileApp decls name arg = case name of
-  "qinit" -> do
-    n <- expectNat "qinit" =<< compileLeft decls arg
-    width <- gets csWidth
-    case width of
+compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
+compileBuiltin decls b arg = case b of
+  T.BQinit -> do
+    width <- expectNat "qinit" =<< compileLeft decls arg
+    have <- gets csWidth
+    case have of
       Just _ -> unsupported "multiple qinit (single register only for now)"
       Nothing -> do
-        let wires = [0 .. n - 1]
-        modify $ \s -> s {csWidth = Just n}
-        pure $ VWires wires
-  "H" -> gate1q H arg
-  "X" -> gate1q X arg
-  "Y" -> gate1q Y arg
-  "Z" -> gate1q Z arg
-  "I" -> do
-    ws <- expectWires "I" =<< compileLeft decls arg
+        modify $ \s -> s {csWidth = Just width}
+        pure $ VWires [0 .. width - 1]
+  T.BH -> gate1q H
+  T.BX -> gate1q X
+  T.BY -> gate1q Y
+  T.BZ -> gate1q Z
+  T.BS -> gate1q (R Z (1 / 2))
+  T.BT -> gate1q (R Z (1 / 4))
+  T.BI -> do
+    ws <- expectWires name =<< compileLeft decls arg
     case ws of
       [_] -> pure $ VWires ws
       _ -> throwC (InvalidOpError ("I expects 1 qubit(s), got " ++ show (length ws)))
-  "S" -> gate1q (R Z (1 / 2)) arg
-  "T" -> gate1q (R Z (1 / 4)) arg
-  "CNOT" -> cnot "CNOT"
-  "CX"   -> cnot "CX"
-  "toffoli" -> ccx "toffoli"
-  "CCX"     -> ccx "CCX"
-  "CCNOT"   -> ccx "CCNOT"
-  "meas" -> do
-    ws <- expectWires "meas" =<< compileLeft decls arg
+  T.BCNOT -> cnot
+  T.BToffoli -> ccx
+  T.BMeas -> do
+    ws <- expectWires name =<< compileLeft decls arg
     case ws of
       [w] -> measureWires [w]
       _ -> throwC (InvalidOpError ("meas expects 1 qubit(s), got " ++ show (length ws)))
-  "measure" -> do
-    ws <- expectWires "measure" =<< compileLeft decls arg
+  T.BMeasure -> do
+    ws <- expectWires name =<< compileLeft decls arg
     when (null ws) $ throwC (InvalidOpError "measure of empty register")
     measureWires ws
-  userDefinedFunc ->
-    case Map.lookup userDefinedFunc decls of
-      Just d -> callUser decls d arg
-      Nothing -> throwC (UnknownFunctionError userDefinedFunc)
   where
-    gate1q g a = do
-      ws <- expectWires name =<< compileLeft decls a
+    name = show b
+    gate1q g = do
+      ws <- expectWires name =<< compileLeft decls arg
       case ws of
         [w] -> do
           n <- registerWidth
           emitGate (at1 n w g)
           pure $ VWires [w]
         _ -> throwC (InvalidOpError (name ++ " expects 1 qubit(s), got " ++ show (length ws)))
-    cnot gateName = do
-      ws <- expectWires gateName =<< compileLeft decls arg
+    cnot = do
+      ws <- expectWires name =<< compileLeft decls arg
       case ws of
         [c, t] -> do
-          when (c == t) $ throwC (InvalidOpError $ gateName ++" control and target are the same wire")
+          when (c == t) $ throwC (InvalidOpError $ name ++ " control and target are the same wire")
           n <- registerWidth
           emitGate (cxAt n c t)
           pure $ VWires [c, t]
-        _ -> throwC (InvalidOpError (gateName++ " expects 2 qubit(s), got " ++ show (length ws)))
-    ccx gateName = do
-      ws <- expectWires gateName =<< compileLeft decls arg
+        _ -> throwC (InvalidOpError (name ++ " expects 2 qubit(s), got " ++ show (length ws)))
+    ccx = do
+      ws <- expectWires name =<< compileLeft decls arg
       case ws of
         [c0, c1, t] -> do
-          when (c0 == t || c1 == t || c0 == c1) $ throwC (InvalidOpError $ gateName ++ " control and target are the same wire")
+          when (c0 == t || c1 == t || c0 == c1) $
+            throwC (InvalidOpError $ name ++ " control and target are the same wire")
           n <- registerWidth
           emitGate (ccxAt n c0 c1 t)
           pure $ VWires [c0, c1, t]
-        _ -> throwC (InvalidOpError (gateName ++ " expects 3 qubit(s), got " ++ show (length ws)))
+        _ -> throwC (InvalidOpError (name ++ " expects 3 qubit(s), got " ++ show (length ws)))
+
+compileApp :: DeclMap -> T.Identifier -> T.LeftExpr -> Comp Value
+compileApp decls name arg =
+  case Map.lookup name decls of
+    Just d -> callUser decls d arg
+    Nothing -> throwC (UnknownFunctionError name)
 
 
 withFreshEnv :: Comp a -> Comp a
@@ -193,7 +194,7 @@ compileCase decls scrut arms = do
     Just xs -> emitXs xs >> pure (VBits wires')
     Nothing -> select decls wires' arms'
 
--- | Nested cases are one case: outer bits, then the inner bits.
+-- | Joins nested cases into one case
 expand :: DeclMap -> [Int] -> [(T.LeftExpr, T.Expr)] -> Comp ([Int], [(T.LeftExpr, T.Expr)])
 expand decls wires arms = case arms of
   (_, T.ECase s _) : _
@@ -322,8 +323,7 @@ bindLeft le val = case (le, val) of
   (T.PTuple ps, VWires ws) -> bindTupleWires ps ws
   (T.PTuple {}, _) -> throwC (InvalidPatternError "tuple pattern arity mismatch")
   (T.PDataType {}, _) -> throwC (InvalidPatternError "literal patterns in let bindings")
-  (T.PAppFunction {}, _) -> throwC (InvalidPatternError "function patterns in let bindings")
-  (T.PAppFunctionNoArg {}, _) -> throwC (InvalidPatternError "function patterns in let bindings")
+  (_, _) -> throwC (InvalidPatternError "function patterns in let bindings")
 
 bindTupleValues :: [T.LeftExpr] -> [Value] -> Comp ()
 bindTupleValues [] [] = pure ()

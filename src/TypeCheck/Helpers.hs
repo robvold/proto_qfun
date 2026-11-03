@@ -18,25 +18,25 @@ import Types (Nat (..))
 import qualified Data.Map as Map
 import Control.Monad (foldM)
 
--- Builtin signatures.
-builtins :: Map.Map Identifier FunctionTypeExpression
+-- Builtin signatures. The tag is Nothing for qinit and measure.
+builtins :: Map.Map Identifier (FunctionTypeExpression, Maybe TypedAST.Builtin)
 builtins = Map.fromList
-  [ ("H", TReversibleFunction qubit qubit)
-  , ("I", TReversibleFunction qubit qubit)
-  , ("X", TReversibleFunction qubit qubit)
-  , ("Y", TReversibleFunction qubit qubit)
-  , ("Z", TReversibleFunction qubit qubit)
-  , ("S", TReversibleFunction qubit qubit)
-  , ("T", TReversibleFunction qubit qubit)
-  , ("CNOT", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
-  , ("CX", TReversibleFunction (TVec qubit 2) (TVec qubit 2))
-  , ("meas", TNonReversibleFunction qubit (TPrim TBit))
+  [ ("H", (TReversibleFunction qubit qubit, Just TypedAST.BH))
+  , ("I", (TReversibleFunction qubit qubit, Just TypedAST.BI))
+  , ("X", (TReversibleFunction qubit qubit, Just TypedAST.BX))
+  , ("Y", (TReversibleFunction qubit qubit, Just TypedAST.BY))
+  , ("Z", (TReversibleFunction qubit qubit, Just TypedAST.BZ))
+  , ("S", (TReversibleFunction qubit qubit, Just TypedAST.BS))
+  , ("T", (TReversibleFunction qubit qubit, Just TypedAST.BT))
+  , ("CNOT", (TReversibleFunction (TVec qubit 2) (TVec qubit 2), Just TypedAST.BCNOT))
+  , ("CX", (TReversibleFunction (TVec qubit 2) (TVec qubit 2), Just TypedAST.BCNOT))
+  , ("meas", (TNonReversibleFunction qubit (TPrim TBit), Just TypedAST.BMeas))
   -- Sizes are filled in at the call
-  , ("measure", TNonReversibleFunction (TVec qubit 1) (TVec (TPrim TBit) 1))
-  , ("qinit", TNonReversibleFunction (TPrim TNat) (TVec qubit 1))
-  , ("toffoli", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
-  , ("CCX", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
-  , ("CCNOT", TReversibleFunction (TVec qubit 3) (TVec qubit 3))
+  , ("measure", (TNonReversibleFunction (TVec qubit 1) (TVec (TPrim TBit) 1), Nothing))
+  , ("qinit", (TNonReversibleFunction (TPrim TNat) (TVec qubit 1), Nothing))
+  , ("toffoli", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
+  , ("CCX", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
+  , ("CCNOT", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
   ]
   where
     qubit = TPrim TQubit
