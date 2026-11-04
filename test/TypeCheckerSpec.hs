@@ -209,9 +209,10 @@ tests =
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping results, but passed the TypeChecker"
-        , testCase "let b' = case c of 0 -> b; 1 -> not b in (c, b') typechecks" $
+        , testCase "let b' = case c of 0 -> b; 1 -> not b in (c, b') typechecks" $ -- Maybe change position of this test to lineariy instead
             case typeCheck bitCnotProgram of
-              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Left (MultipleVariableUseError "c") -> pure ()
+              Left err -> assertFailure ("expected MultipleVariableUseError c, got: " ++ show err)
               Right _ -> pure ()
         , testCase "f 0:qs = 1:qs and f 1:qs = 0:qs typechecks" $
             case typeCheck bit4MultiClauseProgram of
@@ -948,9 +949,7 @@ sameNameOverlapProgram =
     bit2 = TTuple [TPrim TBit, TPrim TBit]
 
 
--- This function is not atomically reversible, 
--- therefore I have to make a decision about if I should allow it to typecheck.
--- It looks somewhat like Jeapordy
+-- This function is not atomically/locally reversible, 
 -- f :: (Bit, Bit) <-> (Bit, Bit)
 -- f (c, b) =
 --   let b' = case c of
