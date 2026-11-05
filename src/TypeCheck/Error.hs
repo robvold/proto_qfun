@@ -40,6 +40,7 @@ data TypeError
   | OverlappingArms
   | NonEqualArmLengths [Int]
   | NotCorrectArmLengthError Integer Integer
+  | ConditionalSwapErrorWithScrutunee
 
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
@@ -94,7 +95,8 @@ instance Show TypeError where
     "patterns have non-equal lengths: " ++ intercalate ", " (map show lengths)
   show (NotCorrectArmLengthError expected actual) =
     "pattern has length " ++ show actual ++ " but expected " ++ show expected
-  
+  show ConditionalSwapErrorWithScrutunee =
+    "conditional swap error with scrutunee, scrutunee cannot be conditionally swapped"
 
 
 showArgumentCount :: FunctionArity -> String

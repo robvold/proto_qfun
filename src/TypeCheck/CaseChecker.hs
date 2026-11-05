@@ -208,21 +208,22 @@ orthogonal expr = do
     throwTC OverlappingArms
   where
     anyOverlap [] = False
-    anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e (apart e'))) es || anyOverlap es
+    anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e e')) es || anyOverlap es
 
--- Case arms are different inputs, so a name in one leaf is not the same binding as in another.
-apart :: Expr -> Expr
-apart (ELeftExpr le) =
-  ELeftExpr (foldl (\leftExpr varName -> substLeft varName (PVar (varName ++ "#")) leftExpr) le (leftVars le))
-apart e = e
 
-leftVars :: LeftExpr -> [Identifier]
-leftVars (PVar var) = [var]
-leftVars (PCons a b) = leftVars a ++ leftVars b
-leftVars (PTuple es) = concatMap leftVars es
-leftVars (PAppFunction _ a) = leftVars a
-leftVars (PBuiltin _ a) = leftVars a
-leftVars _ = []
+-- -- Fix, might be changed in the future to a better solution
+-- apart :: Expr -> Expr
+-- apart (ELeftExpr le) =
+--   ELeftExpr (foldl (\leftExpr varName -> substLeft varName (PVar (varName ++ "#")) leftExpr) le (leftVars le))
+-- apart e = e
+
+-- leftVars :: LeftExpr -> [Identifier]
+-- leftVars (PVar var) = [var]
+-- leftVars (PCons a b) = leftVars a ++ leftVars b
+-- leftVars (PTuple es) = concatMap leftVars es
+-- leftVars (PAppFunction _ a) = leftVars a
+-- leftVars (PBuiltin _ a) = leftVars a
+-- leftVars _ = []
 
 -- Simplify an expression. A case on a known bit continues into that arm.
 reduceExpr :: Seen -> Expr -> TC Expr
@@ -240,7 +241,20 @@ reduceExpr seen (ECase scrut arms) = do
     ELeftExpr le
       | Just leaf <- matchingArm le arms ->
           reduceExpr seen leaf
-    _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr seen leaf) arms
+    _ -> ECase scrut' <$> traverse (reduceArm seen scrut') arms
+
+-- The arm pattern is the value of the scrutinee. @1 -> b@ becomes @1@, and @1 -> not b@ becomes @0@.
+reduceArm :: Seen -> Expr -> (LeftExpr, Expr) -> TC (LeftExpr, Expr)
+reduceArm seen scrut (pat, leaf) = do
+  leaf' <- reduceExpr seen (assign scrut pat leaf)
+  pure (pat, leaf')
+
+assign :: Expr -> LeftExpr -> Expr -> Expr
+assign (ELeftExpr scrut) pat leaf =
+  case matchLeft scrut pat of
+    Just binds -> applyBinds binds leaf
+    Nothing -> leaf
+assign _ _ leaf = leaf
 
 reduceLeft :: Seen -> LeftExpr -> TC LeftExpr
 reduceLeft seen (PBuiltin b arg) = PBuiltin b <$> reduceLeft seen arg
@@ -273,7 +287,7 @@ type Seen = [(Identifier, LeftExpr)]
 
 matchingClause :: LeftExpr -> [FunClause] -> Maybe ([(Identifier, LeftExpr)], Expr)
 matchingClause _ [] = Nothing
-matchingClause arg (FunClause (PLeftExpr pat) rhs : rest) =
+matchingClause arg ((FunClause (PLeftExpr pat) rhs) : rest) =
   case matchLeft pat arg of
     Just bindings -> Just (bindings, rhs)
     Nothing    -> matchingClause arg rest
