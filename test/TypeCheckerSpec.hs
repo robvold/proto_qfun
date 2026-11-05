@@ -7,9 +7,7 @@ import System.Directory (listDirectory)
 import System.FilePath ((</>), takeExtension)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
-import TypeCheck.CaseChecker (checkDeclCoverage)
 import TypeCheck.Error (ReservedNameKind (..), TypeError (..))
-import TypeCheck.Monad (runTC)
 import TypeChecker (typeCheck)
 import qualified TypedAST as TypedAST
 import Types (Bit (..), Nat (..))
@@ -212,7 +210,7 @@ tests =
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping results, but passed the TypeChecker"
         , testCase "case b of 0 -> 0 and 1 -> b is 0 against 1" $
-            case runTC (checkDeclCoverage caseZeroAgainstOneDecl) of
+            case typeCheck caseZeroAgainstOneDecl of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
         , testCase "case c of 0 -> (not b, 1) and 1 -> (b, 0) typechecks" $
@@ -941,26 +939,22 @@ letCaseOverlapsZeroProgram =
 --   1 -> b
 -- Substituting the arm pattern makes the leaves 0 and 1.
 -- Linearity rejects the source program, because b is both the scrutinee and the 1-arm result.
-caseZeroAgainstOneDecl :: TypedAST.Decl
+caseZeroAgainstOneDecl :: Program
 caseZeroAgainstOneDecl =
-  TypedAST.Decl
-    { TypedAST.declIdentifier = "f"
-    , TypedAST.declType =
-        TypedAST.TReversibleFunction (TypedAST.TPrim TypedAST.TBit) (TypedAST.TPrim TypedAST.TBit)
-    , TypedAST.declClauses =
-        [ TypedAST.FunClause
-            { TypedAST.clauseParams = TypedAST.PLeftExpr (TypedAST.PVar "b")
-            , TypedAST.clauseRhs =
-                TypedAST.ECase
-                  (TypedAST.ELeftExpr (TypedAST.PVar "b"))
-                  [ (bit False, TypedAST.ELeftExpr (bit False))
-                  , (bit True, TypedAST.ELeftExpr (TypedAST.PVar "b"))
-                  ]
-            }
-        ]
-    }
-  where
-    bit b = TypedAST.PDataType (TypedAST.LitBit (Bit b))
+  Program 
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "b")
+                , clauseRhs = ECase (ELeftExpr (PName "b")) [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 0))
+                , (PLitUnresolved 1, ELeftExpr (PName "b"))
+                ]
+                }
+            ]
+        }
+    ]
 
 -- f :: (Bit, Bit) <-> (Bit, Bit)
 -- f (b, c) = case c of
