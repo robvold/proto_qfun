@@ -880,7 +880,7 @@ twoQubitClausesProgram =
 --   let x = not 1 in
 --     case b of
 --       0 -> x
---       1 -> 0
+--       1 -> x
 
 letNotCaseOverlapsZeroProgram :: Program
 letNotCaseOverlapsZeroProgram =
@@ -937,8 +937,6 @@ letCaseOverlapsZeroProgram =
 -- f b = case b of
 --   0 -> 0
 --   1 -> b
--- Substituting the arm pattern makes the leaves 0 and 1.
--- Linearity rejects the source program, because b is both the scrutinee and the 1-arm result.
 caseZeroAgainstOneDecl :: Program
 caseZeroAgainstOneDecl =
   Program 
@@ -948,9 +946,10 @@ caseZeroAgainstOneDecl =
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "b")
-                , clauseRhs = ECase (ELeftExpr (PName "b")) [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 0))
-                , (PLitUnresolved 1, ELeftExpr (PName "b"))
-                ]
+                , clauseRhs = ECase (ELeftExpr (PName "b")) 
+                    [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 0))
+                    , (PLitUnresolved 1, ELeftExpr (PName "b"))
+                    ]
                 }
             ]
         }

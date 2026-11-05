@@ -241,20 +241,7 @@ reduceExpr seen (ECase scrut arms) = do
     ELeftExpr le
       | Just leaf <- matchingArm le arms ->
           reduceExpr seen leaf
-    _ -> ECase scrut' <$> traverse (reduceArm seen scrut') arms
-
--- The arm pattern is the value of the scrutinee. @1 -> b@ becomes @1@, and @1 -> not b@ becomes @0@.
-reduceArm :: Seen -> Expr -> (LeftExpr, Expr) -> TC (LeftExpr, Expr)
-reduceArm seen scrut (pat, leaf) = do
-  leaf' <- reduceExpr seen (assign scrut pat leaf)
-  pure (pat, leaf')
-
-assign :: Expr -> LeftExpr -> Expr -> Expr
-assign (ELeftExpr scrut) pat leaf =
-  case matchLeft scrut pat of
-    Just binds -> applyBinds binds leaf
-    Nothing -> leaf
-assign _ _ leaf = leaf
+    _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr seen leaf) arms
 
 reduceLeft :: Seen -> LeftExpr -> TC LeftExpr
 reduceLeft seen (PBuiltin b arg) = PBuiltin b <$> reduceLeft seen arg
