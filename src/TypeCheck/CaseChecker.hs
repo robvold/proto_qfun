@@ -9,7 +9,7 @@ import TypeCheck.Monad (TC, TCState (..), throwTC)
 import Types (Bit (..))
 import qualified Data.Map as M
 import Data.Maybe (isJust)
-import Control.Monad (when, foldM, zipWithM)
+import Control.Monad (when, foldM, zipWithM, unless)
 import Control.Monad.State (gets)
 
 --------------------------------------------------------------------------------
@@ -195,6 +195,7 @@ checkResults rhss = do
 split :: Expr -> TC [Expr]
 split (ECase scrut arms) = do
   orthogonal scrut
+  unless (allRhsAreBits arms) checkScrutunee
   concat <$> traverse (split . snd) arms
 split (ELetExpr binds body) = do
   mapM_ (orthogonal . snd) binds
@@ -208,8 +209,23 @@ orthogonal expr = do
     throwTC OverlappingArms
   where
     anyOverlap [] = False
-    anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e e')) es || anyOverlap es
+    anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e (e'))) es || anyOverlap es
 
+
+allRhsAreBits :: [(LeftExpr, Expr)] -> Bool
+allRhsAreBits = all (rhsIsBit . snd)
+  where
+    rhsIsBit (ELeftExpr le) = rhsLeftExprIsBit le
+    rhsIsBit _ = False
+    rhsLeftExprIsBit le = case le of
+      PDataType (LitBit _) -> True
+      PNil -> True
+      PTuple es -> all rhsLeftExprIsBit es
+      PCons a b -> rhsLeftExprIsBit a && rhsLeftExprIsBit b
+      _ -> False
+
+checkScrutunee :: TC ()
+checkScrutunee = pure ()
 
 -- -- Fix, might be changed in the future to a better solution
 -- apart :: Expr -> Expr

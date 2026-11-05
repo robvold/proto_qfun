@@ -159,6 +159,11 @@ tests =
               Left (ReversibleCardinalityError _ _) -> pure ()
               Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
               Right _ -> assertFailure "expected reversible cardinality error"
+        , testCase "case b of 0 -> 0 and 1 -> b is 0 against 1" $
+            case typeCheck caseZeroAgainstOneDecl of
+              Left (MultipleVariableUseError _) -> pure ()
+              Left err -> assertFailure ("expected MultipleVariableUseError, got: " ++ show err)
+              Right _ -> assertFailure "expected MultipleVariableUseError, got success"
         ]
     , testGroup
         "Coverage"
@@ -209,10 +214,6 @@ tests =
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping results, but passed the TypeChecker"
-        , testCase "case b of 0 -> 0 and 1 -> b is 0 against 1" $
-            case typeCheck caseZeroAgainstOneDecl of
-              Left err -> assertFailure ("expected success, got: " ++ show err)
-              Right _ -> pure ()
         , testCase "case c of 0 -> (not b, 1) and 1 -> (b, 0) typechecks" $
             case typeCheck caseNotFixedWireProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
@@ -221,7 +222,7 @@ tests =
             case typeCheck caseConditionalSwapProgram of
               Left ConditionalSwapErrorWithScrutunee -> pure ()
               Left err -> assertFailure ("expected ConditionalSwapErrorWithScrutunee, got: " ++ show err)
-              Right _ -> assertFailure "expected conditional swap error with scrutunee"
+              Right _ -> assertFailure "expected conditional swap error with scrutunee, but got success"
         , testCase "let b' = case c of 0 -> b; 1 -> not b in (c, b') does not typecheck" $ -- Maybe change position of this test to lineariy instead
             case typeCheck bitCnotProgram of
               Left (MultipleVariableUseError "c") -> pure ()
