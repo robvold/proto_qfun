@@ -218,6 +218,15 @@ tests =
             case typeCheck caseNotFixedWireProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
+        , testCase "case CNOT on Bit[2] keeping x typechecks" $
+            case typeCheck bit2CnotKeepXProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "case on Bit[2] keeping x typechecks" $
+            case typeCheck bit2KeepXProgram of
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+              Right _ -> assertFailure "expected overlapping results, but passed the TypeChecker"
         , testCase "case c of 0 -> (not b, 1) and 1 -> (0, b) does not typecheck, condtional swap on scrutunee" $
             case typeCheck caseConditionalSwapProgram of
               Left ConditionalSwapErrorWithScrutunee -> pure ()
@@ -983,6 +992,68 @@ caseNotFixedWireProgram =
     ]
   where
     bit2 = TTuple [TPrim TBit, TPrim TBit]
+
+-- f :: (Bit[2], Bit) <-> (Bit, Bit, Bit)
+-- f (bs, x) = case bs of
+--   [0, 0] -> (0, 0, x)
+--   [0, 1] -> (0, 1, x)
+--   [1, 0] -> (1, 1, x)
+--   [1, 1] -> (1, 0, x)
+bit2CnotKeepXProgram :: Program
+bit2CnotKeepXProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TTuple [TVec bit 2, bit]) (TTuple [bit, bit, bit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "bs", PName "x"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "bs"))
+                      [ (listLeftExpr [PLitUnresolved 0, PLitUnresolved 0], out 0 0)
+                      , (listLeftExpr [PLitUnresolved 0, PLitUnresolved 1], out 0 1)
+                      , (listLeftExpr [PLitUnresolved 1, PLitUnresolved 0], out 1 1)
+                      , (listLeftExpr [PLitUnresolved 1, PLitUnresolved 1], out 1 0)
+                      ]
+                }
+            ]
+        }
+    ]
+  where
+    bit = TPrim TBit
+    out a b = ELeftExpr (PTuple [PLitUnresolved a, PLitUnresolved b, PName "x"])
+
+-- f :: (Bit[2], Bit) <-> (Bit, Bit, Bit)
+-- f (bs, x) = case bs of
+--   [0, 0] -> (0, 1, x)
+--   [0, 1] -> (0, 1, x)
+--   [1, 0] -> (1, 0, x)
+--   [1, 1] -> (1, 0, x)
+bit2KeepXProgram :: Program
+bit2KeepXProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TTuple [TVec bit 2, bit]) (TTuple [bit, bit, bit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "bs", PName "x"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "bs"))
+                      [ (listLeftExpr [PLitUnresolved 0, PLitUnresolved 1], out 0 0)
+                      , (listLeftExpr [PLitUnresolved 0, PLitUnresolved 1], out 0 1)
+                      , (listLeftExpr [PLitUnresolved 1, PLitUnresolved 0], out 1 1)
+                      , (listLeftExpr [PLitUnresolved 1, PLitUnresolved 0], out 1 0)
+                      ]
+                }
+            ]
+        }
+    ]
+  where
+    bit = TPrim TBit
+    out a b = ELeftExpr (PTuple [PLitUnresolved a, PLitUnresolved b, PName "x"])
 
 -- f :: (Bit, Bit) <-> (Bit, Bit)
 -- f (b, c) = case c of

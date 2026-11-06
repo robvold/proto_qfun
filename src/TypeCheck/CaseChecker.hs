@@ -195,7 +195,7 @@ checkResults rhss = do
 split :: Expr -> TC [Expr]
 split (ECase scrut arms) = do
   orthogonal scrut
-  unless (allRhsAreBits arms) checkScrutunee
+  unless (allRhsAreBits arms) $ checkScrutunee arms
   concat <$> traverse (split . snd) arms
 split (ELetExpr binds body) = do
   mapM_ (orthogonal . snd) binds
@@ -224,8 +224,20 @@ allRhsAreBits = all (rhsIsBit . snd)
       PCons a b -> rhsLeftExprIsBit a && rhsLeftExprIsBit b
       _ -> False
 
-checkScrutunee :: TC ()
-checkScrutunee = pure ()
+checkScrutunee :: [(LeftExpr, Expr)] -> TC ()
+checkScrutunee arms = do
+  let armSlots = [(slotting pat, slotting leaf) | (pat, ELeftExpr leaf) <- arms]
+  when (null armSlots) (pure ())
+  let cleanPatterns = [[b | PDataType (LitBit b) <- pat] | (pat, _) <- armSlots]
+    -- filter (\(pat) -> pat == PDataType (LitBit _)) (map fst armsSlots)
+  pure()
+        
+  where 
+    slotting (PTuple es) = concatMap slotting es
+    slotting (PCons a b) = slotting a ++ slotting b
+    slotting PNil = []
+    slotting basicType = [basicType]
+
 
 -- -- Fix, might be changed in the future to a better solution
 -- apart :: Expr -> Expr
