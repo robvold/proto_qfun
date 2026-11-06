@@ -11,6 +11,7 @@ import qualified Data.Map as M
 import Data.Maybe (isJust)
 import Control.Monad (when, foldM, zipWithM, unless)
 import Control.Monad.State (gets)
+import Data.List (transpose, nub)
 
 --------------------------------------------------------------------------------
 -- Exported functions
@@ -227,31 +228,23 @@ allRhsAreBits = all (rhsIsBit . snd)
 checkScrutunee :: [(LeftExpr, Expr)] -> TC ()
 checkScrutunee arms = do
   let armSlots = [(slotting pat, slotting leaf) | (pat, ELeftExpr leaf) <- arms]
-  when (null armSlots) (pure ())
   let cleanPatterns = [[b | PDataType (LitBit b) <- pat] | (pat, _) <- armSlots]
-    -- filter (\(pat) -> pat == PDataType (LitBit _)) (map fst armsSlots)
-  pure()
-        
+  if (all null cleanPatterns) 
+    then pure ()
+    else do
+      let columns = transpose (map snd armSlots)
+      let literalColumns = [bits | col <- columns, Just bits <- [traverse litBit col]]
+      when (null literalColumns) (throwTC ConditionalSwapErrorWithScrutunee)
+      let tuples = transpose literalColumns
+      when (length (nub tuples) /= length tuples) (throwTC OverlappingArms)
+      pure ()
   where 
     slotting (PTuple es) = concatMap slotting es
     slotting (PCons a b) = slotting a ++ slotting b
     slotting PNil = []
     slotting basicType = [basicType]
-
-
--- -- Fix, might be changed in the future to a better solution
--- apart :: Expr -> Expr
--- apart (ELeftExpr le) =
---   ELeftExpr (foldl (\leftExpr varName -> substLeft varName (PVar (varName ++ "#")) leftExpr) le (leftVars le))
--- apart e = e
-
--- leftVars :: LeftExpr -> [Identifier]
--- leftVars (PVar var) = [var]
--- leftVars (PCons a b) = leftVars a ++ leftVars b
--- leftVars (PTuple es) = concatMap leftVars es
--- leftVars (PAppFunction _ a) = leftVars a
--- leftVars (PBuiltin _ a) = leftVars a
--- leftVars _ = []
+    litBit (PDataType (LitBit b)) = Just b
+    litBit _ = Nothing
 
 -- Simplify an expression. A case on a known bit continues into that arm.
 reduceExpr :: Seen -> Expr -> TC Expr
