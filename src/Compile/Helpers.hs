@@ -1,6 +1,5 @@
 -- | Pure placement helpers for full-width HQP operators (same idea as HQP RepeaterProtocol).
 module Compile.Helpers (
-  buildDeclMap,
   at1,
   cxAt,
   ccxAt,
@@ -9,43 +8,34 @@ module Compile.Helpers (
 ) where
 
 import Data.List (sortOn)
-import qualified Data.Map as Map
 import HQP.QOp.Syntax (QOp (..), op_qubits, (>:), (⊗))
 import Compile.Error (CompileError (..))
-import Compile.Monad (DeclMap)
-import qualified TypedAST as T
 
-buildDeclMap :: T.Program -> DeclMap
-buildDeclMap prog =
-  Map.fromList [(T.declIdentifier d, d) | d <- T.programDecls prog]
 
--- TODO: Maybe make some type synonyms for the Ints?
+type RegisterWidth = Int
+type Position = Int
+type Target = Int
+type Control = Int
 
--- | Insert a single qubit gate at absolute position @i@ in a register of size @n@.
-at1 :: Int -> Int -> QOp -> QOp
+-- | Insert a single qubit gate at position @i@ in a register of size @n@.
+at1 :: RegisterWidth -> Position -> QOp -> QOp
 at1 n i g = Id i ⊗ g ⊗ Id (n - i - 1)
 
--- | Controlled-X with absolute control @s@ and target @t@.
-cxAt :: Int -> Int -> Int -> QOp
-cxAt regSize ctrl target = cAt regSize X ctrl target
+-- | CNOT
+cxAt :: RegisterWidth -> Control -> Target -> QOp
+cxAt n c t = controlled n [c] X [t]
 
-cAt :: Int -> QOp -> Int -> Int -> QOp
-cAt n op s t
-  | s < t = Id s ⊗ C (Id (t - s - 1) ⊗ op) ⊗ Id (n - t - 1)
-  | s > t =
-      let hh = at1 n s H >: at1 n t H
-       in hh >: (Id t ⊗ C (op ⊗ Id (s - t - 1)) ⊗ Id (n - s - 1)) >: hh
-  | otherwise = Id n
+-- | Toffoli (CCX)
+ccxAt :: RegisterWidth -> Control -> Control -> Target -> QOp
+ccxAt n c1 c2 t = controlled n [c1, c2] X [t]
 
--- | Toffoli (CCX) with controls @c1@, @c2@ and target @t@.
-ccxAt :: Int -> Int -> Int -> Int -> QOp
-ccxAt n c1 c2 t =
-  let others = [i | i <- [0 .. n - 1], i `notElem` [c1, c2, t]]
-      ks = [c1, c2, t] ++ others
-      ccx = C (C X) ⊗ Id (n - 3)
-   in if ks == [0 .. n - 1]
-        then ccx
-        else Permute (invertPerm ks) >: ccx >: Permute ks -- Permute those wires to the front, apply @C (C X)@, permute back.
+controlled :: RegisterWidth -> [Control] -> QOp -> [Target] -> QOp
+controlled n ctrls op targets =
+  let wireOrder = ctrls ++ targets ++ [i | i <- [0 .. n-1], notElem i ctrls, notElem i targets]
+      gate = (foldr (\_ -> C) op ctrls) ⊗ Id (n - length ctrls - length targets)
+    in if wireOrder == [0 .. n-1]
+          then gate
+          else Permute (invertPerm wireOrder) >: gate >: Permute wireOrder
 
 -- | Compose full-width gates in application order (first applied first).
 composeFull :: Int -> [QOp] -> QOp
@@ -91,4 +81,4 @@ isId1 _ = False
 
 -- | Inverts a permutation
 invertPerm :: [Int] -> [Int]
-invertPerm ks = map snd $ sortOn fst [(k, i) | (i, k) <- zip [0 ..] ks]
+invertPerm orgPerm = map snd $ sortOn fst [(k, i) | (i, k) <- zip [0 ..] orgPerm]

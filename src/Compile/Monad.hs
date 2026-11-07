@@ -12,10 +12,11 @@ module Compile.Monad (
   flushPending,
   emitStep,
   bindName,
-  registerWidth,
+  widthOfRegister,
   expectWires,
   expectBits,
   expectNat,
+  buildDeclMap,
 ) where
 
 import Control.Monad (unless, when)
@@ -27,9 +28,11 @@ import qualified TypedAST as T
 
 type DeclMap = Map.Map T.Identifier T.Decl
 
--- | Values bound to names in the program. Value for an expression while lowering.
--- What does this expr denote?” → wire indices / nats
-data Value -- Compile time values.
+buildDeclMap :: T.Program -> DeclMap
+buildDeclMap prog =
+  Map.fromList [(T.declIdentifier d, d) | d <- T.programDecls prog]
+
+data Value
   = VWires [Int]
   | VBits [Int] -- classical bits still identified with measured qubit wires
   | VNat Int
@@ -40,8 +43,8 @@ data Value -- Compile time values.
 data CompState = CompState
   { csEnv :: Map.Map T.Identifier Value -- local bindings
   , csWidth :: Maybe Int -- Size of quantum register
-  , csPending :: [QOp] -- left-to-right gate order; flushed as one Unitary. Gates seen since the last step boundary, in program order. Not yet in an HQP Step
-  , csSteps :: [Step] -- newest at head; reversed at end
+  , csPending :: [QOp] -- left-to-right gate order not yet in an HQP Step
+  , csSteps :: [Step] -- newest at head, will be reversed at the end
   }
 
 emptyState :: CompState
@@ -63,23 +66,17 @@ unsupported = throwC . UnsupportedError
 emitGate :: QOp -> Comp ()
 emitGate g = modify $ \s -> s {csPending = csPending s ++ [g]}
 
--- | Flush any pending gates as a single Unitary step into a new step.
+-- | Flush any pending gates as a single Unitary step.
 flushPending :: Comp ()
 flushPending = do
   pending <- gets csPending
-  unless (null pending) $ do
-    let u = foldl1' (>:) pending
+  unless (null pending) $ do 
+    let u = foldl1 (>:) pending -- safe due to unless
     emitStep (Unitary u)
     modify $ \s -> s {csPending = []}
 
 emitStep :: Step -> Comp ()
 emitStep step = modify $ \s -> s {csSteps = step : csSteps s}
-
--- | Left-fold a non-empty list with @f@ (like @foldl1@, but uses strict @foldl'@).
--- Used to compose pending gates left-to-right with @>:@. Crashes on [].
-foldl1' :: (a -> a -> a) -> [a] -> a
-foldl1' f (x : xs) = foldl' f x xs
-foldl1' _ [] = error "foldl1': empty list"
 
 -- | Bind a name to a value in the environment.
 bindName :: T.Identifier -> Value -> Comp ()
@@ -89,10 +86,10 @@ bindName name v = do
     throwC (RebindingVariableError name)
   modify $ \s -> s {csEnv = Map.insert name v (csEnv s)}
 
+
 -- | Returns the width of the current program register
--- used to check that the gate is applied to the correct number of qubits.
-registerWidth :: Comp Int
-registerWidth =
+widthOfRegister :: Comp Int
+widthOfRegister =
   gets csWidth >>= \case
     Just n -> pure n
     Nothing -> throwC (InvalidOpError "gate used before qinit")

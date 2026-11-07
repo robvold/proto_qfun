@@ -7,9 +7,15 @@ module Compiler (
 import Control.Monad.State (gets)
 import qualified Data.Map as Map
 import Compile.Error (CompileError (..))
-import Compile.Helpers (buildDeclMap)
 import Compile.Lower (compileExpr)
-import Compile.Monad (Comp, CompState (..), flushPending, runComp, throwC)
+import Compile.Monad (
+  buildDeclMap,
+  Comp,
+  CompState (..),
+  flushPending,
+  runComp,
+  throwC
+  )
 import HQP.QOp.Syntax (Program)
 import qualified TypedAST as T
 

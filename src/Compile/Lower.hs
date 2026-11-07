@@ -20,7 +20,7 @@ import Compile.Monad
     expectWires,
     expectBits,
     flushPending,
-    registerWidth,
+    widthOfRegister,
     throwC,
     unsupported,
     valueKind,
@@ -115,7 +115,7 @@ compileBuiltin decls b arg = case b of
       ws <- expectWires name =<< compileLeft decls arg
       case ws of
         [w] -> do
-          n <- registerWidth
+          n <- widthOfRegister
           emitGate (at1 n w g)
           pure $ VWires [w]
         _ -> throwC (InvalidOpError (name ++ " expects 1 qubit(s), got " ++ show (length ws)))
@@ -124,7 +124,7 @@ compileBuiltin decls b arg = case b of
       case ws of
         [c, t] -> do
           when (c == t) $ throwC (InvalidOpError $ name ++ " control and target are the same wire")
-          n <- registerWidth
+          n <- widthOfRegister
           emitGate (cxAt n c t)
           pure $ VWires [c, t]
         _ -> throwC (InvalidOpError (name ++ " expects 2 qubit(s), got " ++ show (length ws)))
@@ -134,7 +134,7 @@ compileBuiltin decls b arg = case b of
         [c0, c1, t] -> do
           when (c0 == t || c1 == t || c0 == c1) $
             throwC (InvalidOpError $ name ++ " control and target are the same wire")
-          n <- registerWidth
+          n <- widthOfRegister
           emitGate (ccxAt n c0 c1 t)
           pure $ VWires [c0, c1, t]
         _ -> throwC (InvalidOpError (name ++ " expects 3 qubit(s), got " ++ show (length ws)))
@@ -231,14 +231,14 @@ slots _ _ = Nothing
 emitXs :: [Int] -> Comp ()
 emitXs [] = pure ()
 emitXs ws = do
-  reg <- registerWidth
+  reg <- widthOfRegister
   mapM_ (\w -> emitGate (at1 reg w X)) ws
 
 -- | DirectSum of the arm circuits. The scrutinee wires are the controls.
 select :: DeclMap -> [Int] -> [(T.LeftExpr, T.Expr)] -> Comp Value
 select decls wires arms = do
   leaves <- traverse arm arms
-  n <- registerWidth
+  n <- widthOfRegister
   op <- either throwC pure $ dsBits n wires [(p, u) | (p, u, _, _) <- leaves]
   emitGate op
   case leaves of
@@ -288,7 +288,7 @@ ghost decls expr = do
   val <- compileExpr decls expr
   pending <- gets csPending
   steps <- reverse <$> gets csSteps
-  n <- registerWidth
+  n <- widthOfRegister
   put s0
   case (pending, steps) of
     (gs, []) -> pure (composeFull n gs, Nothing, val)
