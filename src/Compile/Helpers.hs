@@ -46,21 +46,23 @@ composeFull _ gs = foldl1 (>:) gs -- Left-to-right composition
 -- Move them to the front, drop them from each arm, nest one DirectSum per wire, move them back.
 dsBits :: Int -> [Int] -> [([Bool], QOp)] -> Either CompileError QOp
 dsBits n ctrls arms =
-  let ks = ctrls ++ [i | i <- [0 .. n - 1], i `notElem` ctrls]
+  let wireOrder = ctrls ++ [i | i <- [0 .. n - 1], i `notElem` ctrls]
       k = length ctrls
-      place p u
-        | ks == [0 .. n - 1] = u
-        | otherwise = Permute p >: u >: Permute (invertPerm p)
-      leaf p = case [u | (q, u) <- arms, q == p] of
-        u : _ -> stripCtrls k (place ks u)
-        [] -> Right (Id (n - k))
-      tree 0 p = leaf p
-      tree m p = DirectSum <$> tree (m - 1) (p ++ [False]) <*> tree (m - 1) (p ++ [True])
-   in place (invertPerm ks) <$> tree k []
-
-stripCtrls :: Int -> QOp -> Either CompileError QOp
-stripCtrls 0 u = Right u
-stripCtrls i u = stripCtrl u >>= stripCtrls (i - 1)
+  in place (invertPerm wireOrder) <$> tree k [] wireOrder
+  where
+    place perm op
+      | perm == [0 .. n - 1] = op
+      | otherwise = Permute perm >: op >: Permute (invertPerm perm)
+    leaf path order numCtrls = case [u | (q, u) <- arms, q == path] of
+      u : _ -> stripCtrls numCtrls (place order u)
+      [] -> Right (Id (n - numCtrls)) 
+    tree 0 path order = leaf path order 0
+    tree remaining path order 
+      = DirectSum 
+        <$> tree (remaining - 1) (path ++ [False]) order 
+        <*> tree (remaining - 1) (path ++ [True]) order
+    stripCtrls 0 u = Right u
+    stripCtrls i u = stripCtrl u >>= stripCtrls (i - 1)
 
 -- | Drop local qubit 0, which must be an identity factor.
 stripCtrl :: QOp -> Either CompileError QOp
@@ -74,10 +76,9 @@ stripCtrl op = case op of
   Compose a b -> Compose <$> stripCtrl a <*> stripCtrl b
   Adjoint a -> Adjoint <$> stripCtrl a
   _ -> Left (InvalidCaseError "case arm unitary acts on a control bit")
-
-isId1 :: QOp -> Bool
-isId1 (Id 1) = True
-isId1 _ = False
+  where 
+    isId1 (Id 1) = True
+    isId1 _ = False
 
 -- | Inverts a permutation
 invertPerm :: [Int] -> [Int]

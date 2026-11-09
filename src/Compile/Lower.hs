@@ -272,7 +272,7 @@ quantumArmExpr path = \case
     case rest of
       T.PNil -> throwC (InvalidCaseError "arm has no quantum payload")
       _ -> pure (T.ELeftExpr rest)
-  T.ECase {} -> throwC (CompileBugError "nested case in arm")
+  T.ECase {} -> throwC (CompileBugError "nested case in arm that didn't get flattened")
 
 peelLits :: T.LeftExpr -> ([Bool], T.LeftExpr)
 peelLits (T.PCons a b)
