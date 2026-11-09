@@ -53,6 +53,10 @@ tests =
           case compile caseTestingProgram of
             Left err -> assertFailure ("compile: " ++ show err)
             Right _ -> pure ()
+        , testCase "conditional swap case compiles" $
+          case compile conditionalSwapProgram of
+            Left err -> assertFailure ("compile: " ++ show err)
+            Right _ -> pure ()
       ]
     ]
 
@@ -235,6 +239,74 @@ caseTestingProgram =
   where
     bitTy = T.TPrim T.TBit
     qubit = T.TPrim T.TQubit
+    bit b = T.PDataType (T.LitBit (Types.Bit b))
+    three = Types.Succ (Types.Succ (Types.Succ Types.Zero))
+    list = foldr T.PCons T.PNil
+    elist = T.ELeftExpr . list
+
+-- main :: Bit[3]
+-- main = 
+--   let [q0, q1, q2] = qinit 3
+--       q1' = X q1
+--       b0 = meas (H q0)
+--   in case b0 of
+--        0 -> let [b1, b2] = measure [q1', q2] in [0, b1, b2]
+--        1 -> let [b1, b2] = measure [q1', q2] in [1, b2, b1]
+conditionalSwapProgram :: T.Program
+conditionalSwapProgram =
+  T.Program
+    [ T.Decl
+        { T.declIdentifier = "main"
+        , T.declType = T.TNonReversibleFunctionNoArg (T.TVec bitTy 3)
+        , T.declClauses =
+            [ T.FunClause
+                { T.clauseParams = T.PNoArg
+                , T.clauseRhs =
+                    T.ELetExpr
+                      [ ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
+                        , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat three)))
+                        )
+                      , ( T.PLeftExpr (T.PVar "q1'")
+                        , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "q1"))
+                        )
+                      , ( T.PLeftExpr (T.PVar "b0")
+                        , T.ELeftExpr (T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q0")))
+                        )
+                      ]
+                      ( T.ECase
+                          (T.ELeftExpr (T.PVar "b0"))
+                          [ ( bit False
+                            , T.ELetExpr
+                                [ ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                                  , T.ELeftExpr
+                                      ( T.PBuiltin
+                                          T.BMeasure
+                                          (list [T.PVar "q1'", T.PVar "q2"])
+                                      )
+                                  )
+                                ]
+                                (elist [bit False, T.PVar "b1", T.PVar "b2"])
+                            )
+                          , ( bit True
+                            , T.ELetExpr
+                                [ ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                                  , T.ELeftExpr
+                                      ( T.PBuiltin
+                                          T.BMeasure
+                                          (list [T.PVar "q1'", T.PVar "q2"])
+                                      )
+                                  )
+                                ]
+                                (elist [bit True, T.PVar "b2", T.PVar "b1"])
+                            )
+                          ]
+                      )
+                }
+            ]
+        }
+    ]
+  where
+    bitTy = T.TPrim T.TBit
     bit b = T.PDataType (T.LitBit (Types.Bit b))
     three = Types.Succ (Types.Succ (Types.Succ Types.Zero))
     list = foldr T.PCons T.PNil
