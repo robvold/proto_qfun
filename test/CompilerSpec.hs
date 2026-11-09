@@ -136,7 +136,7 @@ setMain name (AST.Program decls) = AST.Program (map fixDecl decls)
 -- testProg [q1, q2, q3] =
 --   let [b1, b2] = measure [q1, q2]
 --   in case b1 of
---        0 -> let [b2', b3'] = functionThatTakesABitAndAQubit (b1, q3) in [0, b2', b3']
+--        0 -> let [b2', b3'] = functionThatTakesABitAndAQubit (b2, q3) in [0, b2', b3']
 --        1 -> case b2 of
 --               0 -> [1, 0, meas (H q3)]
 --               1 -> [1, 1, meas (H (X q3))]
@@ -183,7 +183,7 @@ caseTestingProgram =
                                   , T.ELeftExpr
                                       ( T.PAppFunction
                                           "functionThatTakesABitAndAQubit"
-                                          (T.PTuple [T.PVar "b1", T.PVar "q3"])
+                                          (T.PTuple [T.PVar "b2", T.PVar "q3"])
                                       )
                                   )
                                 ]
