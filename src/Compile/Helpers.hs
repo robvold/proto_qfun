@@ -3,13 +3,12 @@ module Compile.Helpers (
   at1,
   cxAt,
   ccxAt,
-  dsBits,
-  composeFull,
+  invertPerm,
 ) where
 
 import Data.List (sortOn)
-import HQP.QOp.Syntax (QOp (..), op_qubits, (>:), (⊗))
-import Compile.Error (CompileError (..))
+import HQP.QOp.Syntax (QOp (..), (>:), (⊗))
+-- import Compile.Error (CompileError (..))
 
 
 type RegisterWidth = Int
@@ -37,48 +36,48 @@ controlled n ctrls op targets =
           then gate
           else Permute (invertPerm wireOrder) >: gate >: Permute wireOrder
 
--- | Compose full-width gates in application order (first applied first).
-composeFull :: Int -> [QOp] -> QOp
-composeFull n [] = Id n
-composeFull _ gs = foldl1 (>:) gs -- Left-to-right composition
+-- -- | Compose full-width gates in application order (first applied first).
+-- composeFull :: Int -> [QOp] -> QOp
+-- composeFull n [] = Id n
+-- composeFull _ gs = foldl1 (>:) gs -- Left-to-right composition
 
--- | DirectSum on these control wires, first wire outermost.
--- Move them to the front, drop them from each arm, nest one DirectSum per wire, move them back.
-dsBits :: Int -> [Int] -> [([Bool], QOp)] -> Either CompileError QOp
-dsBits n ctrls arms =
-  let wireOrder = ctrls ++ [i | i <- [0 .. n - 1], i `notElem` ctrls]
-      k = length ctrls
-  in place (invertPerm wireOrder) <$> tree k [] wireOrder
-  where
-    place perm op
-      | perm == [0 .. n - 1] = op
-      | otherwise = Permute perm >: op >: Permute (invertPerm perm)
-    leaf path order numCtrls = case [u | (q, u) <- arms, q == path] of
-      u : _ -> stripCtrls numCtrls (place order u)
-      [] -> Right (Id (n - numCtrls)) 
-    tree 0 path order = leaf path order 0
-    tree remaining path order 
-      = DirectSum 
-        <$> tree (remaining - 1) (path ++ [False]) order 
-        <*> tree (remaining - 1) (path ++ [True]) order
-    stripCtrls 0 u = Right u
-    stripCtrls i u = stripCtrl u >>= stripCtrls (i - 1)
+-- -- | DirectSum on these control wires, first wire outermost.
+-- -- Move them to the front, drop them from each arm, nest one DirectSum per wire, move them back.
+-- dsBits :: Int -> [Int] -> [([Bool], QOp)] -> Either CompileError QOp
+-- dsBits n ctrls arms =
+--   let wireOrder = ctrls ++ [i | i <- [0 .. n - 1], i `notElem` ctrls]
+--       k = length ctrls
+--   in place (invertPerm wireOrder) <$> tree k [] wireOrder
+--   where
+--     place perm op
+--       | perm == [0 .. n - 1] = op
+--       | otherwise = Permute perm >: op >: Permute (invertPerm perm)
+--     leaf path order numCtrls = case [u | (q, u) <- arms, q == path] of
+--       u : _ -> stripCtrls numCtrls (place order u)
+--       [] -> Right (Id (n - numCtrls)) 
+--     tree 0 path order = leaf path order 0
+--     tree remaining path order 
+--       = DirectSum 
+--         <$> tree (remaining - 1) (path ++ [False]) order 
+--         <*> tree (remaining - 1) (path ++ [True]) order
+--     stripCtrls 0 u = Right u
+--     stripCtrls i u = stripCtrl u >>= stripCtrls (i - 1)
 
--- | Drop local qubit 0, which must be an identity factor.
-stripCtrl :: QOp -> Either CompileError QOp
-stripCtrl op = case op of
-  Id n | n >= 1 -> Right (Id (n - 1))
-  Tensor a b
-    | op_qubits a == 0 -> stripCtrl b
-    | op_qubits a == 1 && isId1 a -> Right b
-    | op_qubits a > 1 -> Tensor <$> stripCtrl a <*> pure b
-    | otherwise -> Left (InvalidCaseError "case arm unitary acts on a control bit")
-  Compose a b -> Compose <$> stripCtrl a <*> stripCtrl b
-  Adjoint a -> Adjoint <$> stripCtrl a
-  _ -> Left (InvalidCaseError "case arm unitary acts on a control bit")
-  where 
-    isId1 (Id 1) = True
-    isId1 _ = False
+-- -- | Drop local qubit 0, which must be an identity factor.
+-- stripCtrl :: QOp -> Either CompileError QOp
+-- stripCtrl op = case op of
+--   Id n | n >= 1 -> Right (Id (n - 1))
+--   Tensor a b
+--     | op_qubits a == 0 -> stripCtrl b
+--     | op_qubits a == 1 && isId1 a -> Right b
+--     | op_qubits a > 1 -> Tensor <$> stripCtrl a <*> pure b
+--     | otherwise -> Left (InvalidCaseError "case arm unitary acts on a control bit")
+--   Compose a b -> Compose <$> stripCtrl a <*> stripCtrl b
+--   Adjoint a -> Adjoint <$> stripCtrl a
+--   _ -> Left (InvalidCaseError "case arm unitary acts on a control bit")
+--   where 
+--     isId1 (Id 1) = True
+--     isId1 _ = False
 
 -- | Inverts a permutation
 invertPerm :: [Int] -> [Int]

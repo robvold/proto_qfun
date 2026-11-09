@@ -24,7 +24,7 @@ tests =
     "Compiler"
     [ testGroup
       "Example Programs"
-        [ testCase "quantumTeleport and quantumTeleport2 compile to the same HQP" $ do
+        [ testCase "quantumTeleport and quantumTeleport2 compile to the same HQP" $ do -- This one might get removed, and doesn't necessarily need to be true.
             let path = "example_programs/quantum_teleportation.tl"
             src <- readFile path
             case parseProtoQfun path src of

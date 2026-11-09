@@ -7,22 +7,18 @@ module Compile.Monad (
   runComp,
   throwC,
   unsupported,
-  valueKind,
   emitGate,
   flushPending,
   emitStep,
   bindName,
   widthOfRegister,
-  expectWires,
-  expectBits,
-  expectNat,
   buildDeclMap,
 ) where
 
 import Control.Monad (unless, when)
 import Control.Monad.State (StateT, evalStateT, gets, modify, lift)
 import qualified Data.Map as Map
-import Compile.Error (CompileError (..), ValueKind (..))
+import Compile.Error (CompileError (..))
 import HQP.QOp.Syntax (QOp, Step (..), (>:))
 import qualified TypedAST as T
 
@@ -33,10 +29,7 @@ buildDeclMap prog =
   Map.fromList [(T.declIdentifier d, d) | d <- T.programDecls prog]
 
 data Value
-  = VWires [Int]
-  | VBits [Int] -- classical bits still identified with measured qubit wires
-  | VNat Int
-  | VTuple [Value]
+  = VWires [Int] -- wire numbers, in argument order
   deriving (Eq, Show)
 
 -- TODO: Maybe add the decleration map to the state?
@@ -93,26 +86,3 @@ widthOfRegister =
   gets csWidth >>= \case
     Just n -> pure n
     Nothing -> throwC (InvalidOpError "gate used before qinit")
-
--- | Expect a value to be a list of qubit wires. String is context for error messages.
-expectWires :: String -> Value -> Comp [Int]
-expectWires _ (VWires ws) = pure ws
-expectWires ctx other =
-  throwC (ValueKindMismatchError ctx KindWires (valueKind other))
-
-expectBits :: String -> Value -> Comp [Int]
-expectBits _ (VBits bs) = pure bs
-expectBits ctx other =
-  throwC (ValueKindMismatchError ctx KindBits (valueKind other))
-
-expectNat :: String -> Value -> Comp Int
-expectNat _ (VNat n) = pure n
-expectNat ctx other =
-  throwC (ValueKindMismatchError ctx KindNat (valueKind other))
-
-valueKind :: Value -> ValueKind
-valueKind = \case
-  VWires _ -> KindWires
-  VBits _ -> KindBits
-  VNat _ -> KindNat
-  VTuple _ -> KindTuple
