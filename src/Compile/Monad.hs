@@ -36,7 +36,7 @@ data Value
 
 -- TODO: Maybe add the decleration map to the state?
 data CompState = CompState
-  { csEnv :: Map.Map T.Identifier Value -- local bindings
+  { csEnv :: Map.Map T.Identifier Value -- local bindings, name to wire(s)
   , csWidth :: Maybe Int -- Size of quantum register
   , csPending :: [QOp] -- left-to-right gate order not yet in an HQP Step
   , csSteps :: [Step] -- newest at head, will be reversed at the end

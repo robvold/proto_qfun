@@ -57,6 +57,14 @@ tests =
           case compile conditionalSwapProgram of
             Left err -> assertFailure ("compile: " ++ show err)
             Right _ -> pure ()
+        , testCase "normal leteral cnot case compiles" $
+            case compile cnotProgram of
+              Left err -> assertFailure ("compile: " ++ show err)
+              Right _ -> pure ()
+        , testCase "flipped leteral cnot case compiles" $
+            case compile flippedCnotProgram of
+              Left err -> assertFailure ("compile: " ++ show err)
+              Right _ -> pure ()
       ]
     ]
 
@@ -309,5 +317,101 @@ conditionalSwapProgram =
     bitTy = T.TPrim T.TBit
     bit b = T.PDataType (T.LitBit (Types.Bit b))
     three = Types.Succ (Types.Succ (Types.Succ Types.Zero))
+    list = foldr T.PCons T.PNil
+    elist = T.ELeftExpr . list
+
+
+
+-- (b0, b1) -> (b0, b0 XOR b1)
+-- main :: Bit[2]
+-- main = 
+--   let [q0, q1] = qinit 2
+--       [b0, b1] = measure [q0, q1]
+--   in case [b0, b1] of
+--        [0, 0] -> [0, 0]
+--        [0, 1] -> [0, 1]
+--        [1, 0] -> [1, 1]
+--        [1, 1] -> [1, 0]
+cnotProgram :: T.Program
+cnotProgram =
+  T.Program
+    [ T.Decl
+        { T.declIdentifier = "main"
+        , T.declType = T.TNonReversibleFunctionNoArg (T.TVec bitTy 2)
+        , T.declClauses =
+            [ T.FunClause
+                { T.clauseParams = T.PNoArg
+                , T.clauseRhs =
+                    T.ELetExpr
+                      [ ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
+                        , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat two)))
+                        )
+                      , ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
+                        , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
+                        )
+                      ]
+                      ( T.ECase
+                          (elist [T.PVar "b0", T.PVar "b1"])
+                          [ (list [bit False, bit False], elist [bit False, bit False])
+                          , (list [bit False, bit True], elist [bit False, bit True])
+                          , (list [bit True, bit False], elist [bit True, bit True])
+                          , (list [bit True, bit True], elist [bit True, bit False])
+                          ]
+                      )
+                }
+            ]
+        }
+    ]
+  where
+    bitTy = T.TPrim T.TBit
+    bit b = T.PDataType (T.LitBit (Types.Bit b))
+    two = Types.Succ (Types.Succ Types.Zero)
+    list = foldr T.PCons T.PNil
+    elist = T.ELeftExpr . list
+
+-- (b0, b1) -> (b0 XOR b1, b1)
+-- main :: Bit[2]
+-- main = 
+--   let [q0, q1] = qinit 2
+--       [b0, b1] = measure [q0, q1]
+--   in case [b0, b1] of
+--        [0, 0] -> [0, 0]
+--        [0, 1] -> [1, 1]
+--        [1, 0] -> [1, 0]
+--        [1, 1] -> [0, 1]
+flippedCnotProgram :: T.Program
+flippedCnotProgram =
+  T.Program
+    [ T.Decl
+        { T.declIdentifier = "main"
+        , T.declType = T.TNonReversibleFunctionNoArg (T.TVec bitTy 2)
+        , T.declClauses =
+            [ T.FunClause
+                { T.clauseParams = T.PNoArg
+                , T.clauseRhs =
+                    T.ELetExpr
+                      [ ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
+                        , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat two)))
+                        )
+                      , ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
+                        , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
+                        )
+                      ]
+                      ( T.ECase
+                          (elist [T.PVar "b0", T.PVar "b1"])
+                          [ (list [bit False, bit False], elist [bit False, bit False])
+                          , (list [bit False, bit True], elist [bit True, bit True])
+                          , (list [bit True, bit False], elist [bit True, bit False])
+                          , (list [bit True, bit True], elist [bit False, bit True])
+                          ]
+                      )
+                }
+            ]
+        }
+    ]
+  where
+    bitTy = T.TPrim T.TBit
+    bit b = T.PDataType (T.LitBit (Types.Bit b))
+    two = Types.Succ (Types.Succ Types.Zero)
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list

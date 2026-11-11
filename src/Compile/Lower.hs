@@ -51,12 +51,10 @@ compileLeft decls lExpr = case lExpr of
       Nothing -> throwC (UnboundVariableError name)
   T.PDataType (T.LitNat _) ->
     throwC (UnsupportedError "numbers are only the qinit argument")
-  T.PDataType (T.LitBit b) ->
+  T.PDataType (T.LitBit _) ->
     gets csLit >>= \case
-      Just (w, patBit) -> do
-        when (b /= patBit) $ modify $ \s -> s {csFlip = True}
-        pure (VWires [w])
-      Nothing -> throwC (UnsupportedError "bare bit literals outside bit-case")
+      Just _ -> pure (VWires [])
+      Nothing -> throwC (LiteralError "bare bit literals outside bit-case")
   T.PNil -> pure $ VWires []
   T.PCons a b -> do
     VWires xs <- compileLeft decls a
@@ -116,8 +114,7 @@ compileBuiltin decls b arg = case b of
       case ws of
         [w] -> do
           n <- widthOfRegister
-          w' <- payloadPos w
-          emitGate (at1 n w' g)
+          emitGate (at1 n w g)
           pure $ VWires [w]
         _ -> throwC (InvalidOpError (name ++ " expects 1 qubit(s), got " ++ show (length ws)))
     cnot = do
@@ -126,9 +123,7 @@ compileBuiltin decls b arg = case b of
         [c, t] -> do
           when (c == t) $ throwC (InvalidOpError $ name ++ " control and target are the same wire")
           n <- widthOfRegister
-          c' <- payloadPos c
-          t' <- payloadPos t
-          emitGate (cxAt n c' t')
+          emitGate (cxAt n c t)
           pure $ VWires [c, t]
         _ -> throwC (InvalidOpError (name ++ " expects 2 qubit(s), got " ++ show (length ws)))
     ccx = do
@@ -138,10 +133,7 @@ compileBuiltin decls b arg = case b of
           when (c0 == t || c1 == t || c0 == c1) $
             throwC (InvalidOpError $ name ++ " control and target are the same wire")
           n <- widthOfRegister
-          c0' <- payloadPos c0
-          c1' <- payloadPos c1
-          t' <- payloadPos t
-          emitGate (ccxAt n c0' c1' t')
+          emitGate (ccxAt n c0 c1 t)
           pure $ VWires [c0, c1, t]
         _ -> throwC (InvalidOpError (name ++ " expects 3 qubit(s), got " ++ show (length ws)))
 
@@ -194,21 +186,24 @@ measureWires ws = do
 compileCase :: DeclMap -> T.Expr -> [(T.LeftExpr, T.Expr)] -> Comp Value
 compileCase decls scrut arms = do
   VWires ws <- compileExpr decls scrut
-  case ws of
-    [w] -> compileOneCase decls w arms
-    w : _ -> compileOneCase decls w (split w arms)
-    [] -> throwC (CompileBugError "empty case")
+  compileBits decls ws arms
+ 
+compileBits :: DeclMap -> [Int] -> [(T.LeftExpr, T.Expr)] -> Comp Value
+compileBits _ [] _ = throwC (InvalidCaseError "empty case")
+compileBits decls (w : rest) arms = compileOneCase decls w rest arms
 
-compileOneCase :: DeclMap -> Int -> [(T.LeftExpr, T.Expr)] -> Comp Value
-compileOneCase decls w arms = do
-  compiled <- mapM oneArm arms
+compileOneCase :: DeclMap -> Int -> [Int] -> [(T.LeftExpr, T.Expr)] -> Comp Value
+compileOneCase decls w rest arms = do
+  stripped <- mapM stripArm arms
+  (leaf0, tails0) <- armWithPatBit (Bit False) stripped
+  (leaf1, tails1) <- armWithPatBit (Bit True) stripped
+  (f0, g0, s0, meas0, wires) <- compileArm decls w rest (Bit False, leaf0) tails0
+  (f1, g1, s1, meas1, _) <- compileArm decls w rest (Bit True, leaf1) tails1
+  when (f0 /= f1) $ throwC (InvalidCaseError "arms disagree on the scrutinee flip")
   n <- widthOfRegister
-  (_, f0, steps0, gates0, wires) <- one compiled (Bit False)
-  (_, f1, steps1, gates1, _) <- one compiled (Bit True)
-  when (f0 /= f1) $ throwC (CompileBugError "arms disagree on the scrutinee flip")
-  let u0 = armOp n gates0 steps0
-      u1 = armOp n gates1 steps1
-      front = w : [i | i <- [0 .. n - 1], i /= w]
+  let u0 = foldArm n g0 s0
+      u1 = foldArm n g1 s1
+      front = w : [i | i <- [0 .. n - 1], i /= w] -- move the scrutinee wire to the front
       bothIdle = u0 == Id (n - 1) && u1 == Id (n - 1)
       circuit
         | bothIdle = Id n
@@ -216,62 +211,109 @@ compileOneCase decls w arms = do
         | otherwise = Permute front >: DirectSum u0 u1 >: Permute (invertPerm front)
   unless bothIdle $ emitGate circuit
   when f0 $ emitGate (at1 n w X)
-  let meas st = [ws | Measure ws <- st]
-  when (meas steps0 /= meas steps1) $
-    throwC (MeasurementError "case arms measure different wires") 
-  unless (null (meas steps0)) $ do
+  when (meas0 /= meas1) $
+    throwC (InvalidCaseError "case arms measure different wires")
+  unless (null meas0) $ do
     flushPending
-    mapM_ (emitStep . Measure) (reverse (meas steps0))
+    mapM_ (emitStep . Measure) (reverse meas0)
   pure (VWires wires)
-  where
-    one compiled bit =
-      case filter (\(b, _, _, _, _) -> b == bit) compiled of
-        [arm] -> pure arm
-        _ -> throwC (InvalidCaseError "case needs a 0 arm and a 1 arm")
-    armOp n gs st =
+  where 
+    foldArm n gs st =
       case (reverse [u | Unitary u <- st]) ++ gs of
         [] -> Id (n - 1)
         p : ps -> foldl (>:) p ps
-    oneArm (pat, body) = do
-      patBit <- case pat of
-        T.PDataType (T.LitBit b) -> pure b
-        _ -> throwC (InvalidPatternError "case arm pattern is not a bit")
-      s0 <- get
-      n <- widthOfRegister
-      modify $ \s -> s
-        { csPending = []
-        , csLit = Just (w, patBit)
-        , csFlip = False
-        , csWidth = Just (n - 1)
-        }
-      val <- compileExpr decls body
-      let VWires got = val
-          loc i = if i > w then i - 1 else i
-          srcs = map loc (filter (/= w) got)
-          p0 = [0 .. n - 2]
-          p = foldl place p0 (zip (sort srcs) srcs)
-      when (n > 1 && p /= p0) $ emitGate (Permute p)
-      s1 <- get
-      put s0
-      let steps = take (length (csSteps s1) - length (csSteps s0)) (csSteps s1)
-      pure (patBit, csFlip s1, steps, csPending s1, sort got)
-    place xs (i, v) = take i xs ++ [v] ++ drop (i + 1) xs
+
+armWithPatBit :: Bit -> [(Bit, Bit, Maybe T.LeftExpr, T.Expr)] -> Comp (Bit, [(Maybe T.LeftExpr, T.Expr)])
+armWithPatBit bit rows = case [(leafBit, tailPat, e) | (patBit, leafBit, tailPat, e) <- rows, patBit == bit] of
+  [] -> throwC (InvalidCaseError "case needs a 0 arm and a 1 arm")
+  first : rest ->
+    let rows' = first : rest -- rows with correct pattern bit
+        (strippedLeafBit, _, _) = first
+     in if all (\(l, _, _) -> l == strippedLeafBit) rows'
+          then pure (strippedLeafBit, [(tailPat, e) | (_, tailPat, e) <- rows'])
+          else throwC (InvalidCaseError "scrutinee bit differs inside one arm") 
+          -- Allowed by TC, but not here due to difficulties in compiling
 
 
-split :: Int -> [(T.LeftExpr, T.Expr)] -> [(T.LeftExpr, T.Expr)]
-split _ _ = error "split is not implemented"
+compileArm :: DeclMap -> Int -> [Int] -> (Bit, Bit) -> [(Maybe T.LeftExpr, T.Expr)] -> Comp (Bool, [QOp], [Step], [[Int]], [Int])
+compileArm decls w rest (bit, leaf) tails = do
+  let loc i = if i > w then i - 1 else i -- localize the wires to new wire numbers
+      unloc i = if i >= w then i + 1 else i -- unlocalize the wires
+  s0 <- get
+  n <- widthOfRegister
+  modify $ \s -> s
+    {csPending = [], csLit = Just (w, bit), csFlip = leaf /= bit, csWidth = Just (n - 1)}
+  shiftWires w
+  VWires got <- compileTail decls (map loc rest) tails
+  let p0 = [0 .. n - 2] -- the wires in order (except the scrutinee-wire)
+      p = [maybe i id (lookup i (zip (sort got) got)) | i <- p0]
+  when (p /= p0) $ emitGate (Permute p)
+  s1 <- get
+  put s0
+  let steps = take (length (csSteps s1) - length (csSteps s0)) (csSteps s1)
+  pure (leaf /= bit, csPending s1, steps, [ws | Measure ws <- steps], sort (w : map unloc got))
+  where 
+    shiftWires wireNum = modify $ \s ->
+      s {csEnv = Map.map (go wireNum) (csEnv s)}
+    go wireNum (VWires xs) =
+      VWires [if i > wireNum then i - 1 else i | i <- xs, i /= wireNum]
 
+compileTail :: DeclMap -> [Int] -> [(Maybe T.LeftExpr, T.Expr)] -> Comp Value
+compileTail decls _ [(Nothing, body)] =
+  compileExpr decls body
+compileTail decls rest [(Just tp, body)] | allVars tp = do
+  bindLeft tp (VWires rest)
+  compileExpr decls body
+  where 
+    allVars (T.PVar _) = True
+    allVars T.PNil = True
+    allVars (T.PCons a b) = allVars a && allVars b
+    allVars _ = False
+compileTail decls rest rows = do
+  modify $ \s -> s {csLit = Nothing}
+  compileBits decls rest [(maybe T.PNil id tailPat, body) | (tailPat, body) <- rows]
 
--- | Renumbers wirenumbers so gates are applied on the correct wire inside a case arm.
-payloadPos :: Int -> Comp Int
-payloadPos i =
-  gets csLit >>= \case
-    Just (w, _)
-      | i == w -> throwC (CompileBugError "gate on the case control")
-      | i > w -> pure (i - 1)
-      | otherwise -> pure i
-    Nothing -> pure i
+-- stripArm strips a bit-literal from the pattern and the leaf-expression 
+stripArm :: (T.LeftExpr, T.Expr) -> Comp (Bit, Bit, Maybe T.LeftExpr, T.Expr)
+stripArm (pat, body) = case stripBitPattern pat of
+  Nothing -> throwC (InvalidCaseError "case arm pattern is not a bit")
+  Just (patBit, T.PNil) -> do
+    (leaf, body') <- stripBitExpr body
+    pure (patBit, leaf, Nothing, body')
+  Just (patBit, rest) -> do
+    (leaf, body') <- stripBitExpr body
+    pure (patBit, leaf, Just rest, body')
 
+stripBitExpr :: T.Expr -> Comp (Bit, T.Expr)
+stripBitExpr (T.ELetExpr bs e) = do
+  (b, e') <- stripBitExpr e
+  pure (b, T.ELetExpr bs e')
+stripBitExpr (T.ECase scrut arms) = do
+  gone <- mapM (\(pat, body) -> stripBitExpr body >>= \(b, body') -> pure (b, (pat, body'))) arms
+  case gone of
+    [] -> throwC (InvalidCaseError "empty case")
+    (b0, _) : _ | all ((== b0) . fst) gone ->
+      pure (b0, T.ECase scrut (map snd gone))
+    _ -> throwC (InvalidCaseError "scrutinee bit differs inside one arm")
+stripBitExpr (T.ELeftExpr le) = case stripBitPattern le of
+  Just (b, rest) -> pure (b, T.ELeftExpr rest)
+  Nothing -> throwC (InvalidCaseError "case arm does not start with the scrutinee bit")
+
+stripBitPattern :: T.LeftExpr -> Maybe (Bit, T.LeftExpr)
+stripBitPattern (T.PDataType (T.LitBit b)) = Just (b, T.PNil)
+stripBitPattern (T.PCons (T.PDataType (T.LitBit b)) rest) = Just (b, rest)
+stripBitPattern (T.PCons a rest) = case stripBitPattern a of
+  Just (b, T.PNil) -> Just (b, rest)
+  Just (b, a') -> Just (b, T.PCons a' rest)
+  Nothing -> fmap (\(b, rest') -> (b, T.PCons a rest')) (stripBitPattern rest)
+stripBitPattern (T.PTuple xs) = fmap (\(b, xs') -> (b, T.PTuple xs')) (tupleHelper xs)
+  where
+    tupleHelper [] = Nothing
+    tupleHelper (y : ys) = case stripBitPattern y of
+      Just (b, T.PNil) -> Just (b, ys)
+      Just (b, y') -> Just (b, y' : ys)
+      Nothing -> fmap (\(b, ys') -> (b, y : ys')) (tupleHelper ys)
+stripBitPattern _ = Nothing
 
 ------------------------------------------------------------------------
 -- Patterns
