@@ -251,7 +251,7 @@ compileArm decls w rest (bit, leaf) tails = do
   s1 <- get
   put s0
   let steps = take (length (csSteps s1) - length (csSteps s0)) (csSteps s1)
-  pure (leaf /= bit, csPending s1, steps, [ws | Measure ws <- steps], sort (w : map unloc got))
+  pure (leaf /= bit, csPending s1, steps, [map unloc ws | Measure ws <- steps], sort (w : map unloc got))
   where 
     shiftWires wireNum = modify $ \s ->
       s {csEnv = Map.map (go wireNum) (csEnv s)}

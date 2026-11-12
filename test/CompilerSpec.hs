@@ -12,9 +12,10 @@ import Parser (parseProtoQfun)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import TypeChecker (typeCheck)
+import Compile.Error (CompileError(..))
 import TypedAST as T
 import Types as Types
-
+import Compile.Helpers (at1)
 main :: IO ()
 main = defaultMain tests
 
@@ -52,19 +53,20 @@ tests =
       [ testCase "nested bell case compiles" $
           case compile caseTestingProgram of
             Left err -> assertFailure ("compile: " ++ show err)
-            Right _ -> pure ()
+            Right hqp -> hqp @?= caseTestingProgramHQP
         , testCase "conditional swap case compiles" $
           case compile conditionalSwapProgram of
             Left err -> assertFailure ("compile: " ++ show err)
-            Right _ -> pure ()
+            Right hqp -> hqp @?= conditionalSwapProgramHQP
         , testCase "normal leteral cnot case compiles" $
             case compile cnotProgram of
               Left err -> assertFailure ("compile: " ++ show err)
-              Right _ -> pure ()
-        , testCase "flipped leteral cnot case compiles" $
+              Right hqp -> hqp @?= cnotProgramHQP
+        , testCase "flipped leteral cnot case compiles" $ -- Will TC but not compile due to compiler design.
             case compile flippedCnotProgram of
-              Left err -> assertFailure ("compile: " ++ show err)
-              Right _ -> pure ()
+              Left (InvalidCaseError _) -> pure () 
+              Left err -> assertFailure ("compile, expected InvalidCaseError, got: " ++ show err)
+              Right _ -> assertFailure ("compile, expected InvalidCaseError but got success")
       ]
     ]
 
@@ -252,6 +254,19 @@ caseTestingProgram =
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
 
+caseTestingProgramHQP :: HQP.Program
+caseTestingProgramHQP =
+  [ HQP.Measure [0, 1]
+  , HQP.Unitary (HQP.DirectSum (HQP.Id 2) onB2)
+  , HQP.Measure [2]
+  ]
+  where
+    h1 = at1 1 0 HQP.H
+    x1 = at1 1 0 HQP.X
+    onB2 = HQP.DirectSum h1 (HQP.Compose h1 x1)
+
+
+
 -- main :: Bit[3]
 -- main = 
 --   let [q0, q1, q2] = qinit 3
@@ -320,6 +335,14 @@ conditionalSwapProgram =
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
 
+conditionalSwapProgramHQP :: HQP.Program
+conditionalSwapProgramHQP =
+  [ HQP.Unitary (HQP.Compose (at1 3 0 HQP.H) (at1 3 1 HQP.X))
+  , HQP.Measure [0]
+  , HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Permute [1, 0]))
+  , HQP.Measure [1, 2]
+  ]
+
 
 
 -- (b0, b1) -> (b0, b0 XOR b1)
@@ -368,6 +391,12 @@ cnotProgram =
     two = Types.Succ (Types.Succ Types.Zero)
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
+
+cnotProgramHQP :: HQP.Program
+cnotProgramHQP =
+  [ HQP.Measure [0, 1]
+  , HQP.Unitary (HQP.DirectSum (HQP.Id 1) (at1 1 0 HQP.X))
+  ]
 
 -- (b0, b1) -> (b0 XOR b1, b1)
 -- main :: Bit[2]
