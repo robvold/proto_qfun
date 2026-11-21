@@ -197,14 +197,17 @@ compileOneCase decls w rest arms = do
   stripped <- mapM stripArm arms
   (leaf0, tails0) <- armWithPatBit (Bit False) stripped
   (leaf1, tails1) <- armWithPatBit (Bit True) stripped
-  (f0, g0, s0, meas0, wires) <- compileArm decls w rest (Bit False, leaf0) tails0
-  (f1, g1, s1, meas1, _) <- compileArm decls w rest (Bit True, leaf1) tails1
+  (f0, g0, s0, meas0, got0) <- compileArm decls w rest (Bit False, leaf0) tails0
+  (f1, g1, s1, meas1, got1) <- compileArm decls w rest (Bit True, leaf1) tails1
   when (f0 /= f1) $ throwC (InvalidCaseError "arms disagree on the scrutinee flip")
   n <- widthOfRegister
-  let u0 = foldArm n g0 s0
-      u1 = foldArm n g1 s1
-      front = w : [i | i <- [0 .. n - 1], i /= w] -- move the scrutinee wire to the front
+  when (sort got0 /= sort got1) $
+    throwC (InvalidCaseError "case arms return different wires")
+  let p  = [maybe i id (lookup i (zip got0 got1)) | i <- [0..n-2]]
+      u0 = foldArm n g0 s0
+      u1 = foldArm n (g1 ++ [Permute p | p /= [0..n-2]]) s1
       bothIdle = u0 == Id (n - 1) && u1 == Id (n - 1)
+      front = w : [i | i <- [0 .. n - 1], i /= w] -- move the scrutinee wire to the front
       circuit
         | bothIdle = Id n
         | w == 0 = DirectSum u0 u1
@@ -216,8 +219,9 @@ compileOneCase decls w rest arms = do
   unless (null meas0) $ do
     flushPending
     mapM_ (emitStep . Measure) (reverse meas0)
-  pure (VWires wires)
+  pure (VWires (w : map unloc got0))
   where 
+    unloc i = if i >= w then i + 1 else i
     foldArm n gs st =
       case (reverse [u | Unitary u <- st]) ++ gs of
         [] -> Id (n - 1)
@@ -237,26 +241,23 @@ armWithPatBit bit rows = case [(leafBit, tailPat, e) | (patBit, leafBit, tailPat
 
 compileArm :: DeclMap -> Int -> [Int] -> (Bit, Bit) -> [(Maybe T.LeftExpr, T.Expr)] -> Comp (Bool, [QOp], [Step], [[Int]], [Int])
 compileArm decls w rest (bit, leaf) tails = do
-  let loc i = if i > w then i - 1 else i -- localize the wires to new wire numbers
-      unloc i = if i >= w then i + 1 else i -- unlocalize the wires
   s0 <- get
   n <- widthOfRegister
   modify $ \s -> s
     {csPending = [], csLit = Just (w, bit), csFlip = leaf /= bit, csWidth = Just (n - 1)}
   shiftWires w
   VWires got <- compileTail decls (map loc rest) tails
-  let p0 = [0 .. n - 2] -- the wires in order (except the scrutinee-wire)
-      p = [maybe i id (lookup i (zip (sort got) got)) | i <- p0]
-  when (p /= p0) $ emitGate (Permute p)
   s1 <- get
   put s0
   let steps = take (length (csSteps s1) - length (csSteps s0)) (csSteps s1)
-  pure (leaf /= bit, csPending s1, steps, [map unloc ws | Measure ws <- steps], sort (w : map unloc got))
+  pure (leaf /= bit, csPending s1, steps, [map unloc ws | Measure ws <- steps], got)
   where 
     shiftWires wireNum = modify $ \s ->
       s {csEnv = Map.map (go wireNum) (csEnv s)}
     go wireNum (VWires xs) =
       VWires [if i > wireNum then i - 1 else i | i <- xs, i /= wireNum]
+    loc i = if i > w then i - 1 else i -- localize the wires to new wire numbers
+    unloc i = if i >= w then i + 1 else i -- unlocalize the wires
 
 compileTail :: DeclMap -> [Int] -> [(Maybe T.LeftExpr, T.Expr)] -> Comp Value
 compileTail decls _ [(Nothing, body)] =
