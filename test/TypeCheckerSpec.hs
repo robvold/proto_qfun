@@ -1138,12 +1138,6 @@ bit4MultiClauseProgram =
         }
     ]
 
-bit4Cons :: LeftExpr -> LeftExpr -> LeftExpr -> Pattern
-bit4Cons b0 b1 bs = PLeftExpr (PCons b0 (PCons b1 bs))
-
-bit4ConsExpr :: LeftExpr -> LeftExpr -> LeftExpr -> Expr
-bit4ConsExpr b0 b1 bs = ELeftExpr (PCons b0 (PCons b1 bs))
-
 checkExample :: FilePath -> IO ()
 checkExample fname = do
   let path = "example_programs" </> fname
