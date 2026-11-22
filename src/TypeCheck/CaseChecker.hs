@@ -79,11 +79,24 @@ checkBitArms bitWidthNum arms = do
   mapM_ (armSpan bitWidthNum) arms
   when (or [masksOverlap a b | (a, bs) <- picks arms, b <- bs]) $
     throwTC OverlappingArms
+  when (mixedColumn arms) $
+    throwTC InexhaustiveArms
   when (bitWidthNum < 0 || sum (map coverage arms) /= (2 ^ bitWidthNum :: Integer)) $
     throwTC InexhaustiveArms
   where
     picks [] = []
     picks (y : ys) = (y, ys) : picks ys
+
+-- A cased bit is a literal in every arm
+mixedColumn :: [BitPrefix] -> Bool
+mixedColumn arms =
+  any mixes (transpose [xs | BitPrefix xs <- arms])
+  where
+    mixes col = any isLiteral col && any isWildcard col
+    isLiteral (Literal _) = True
+    isLiteral Wildcard = False
+    isWildcard Wildcard = True
+    isWildcard (Literal _) = False
 
 -- The mask must be exactly the declared bit width.
 armSpan :: Integer -> BitPrefix -> TC ()

@@ -237,6 +237,11 @@ tests =
             case typeCheck bit4MultiClauseProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
+        , testCase "case (0, 0), (0, 1), (1, q) is not a full bit table" $
+            case typeCheck asymmetricBitCaseProgram of
+              Left InexhaustiveArms -> pure ()
+              Left err -> assertFailure ("expected InexhaustiveArms, got: " ++ show err)
+              Right _ -> assertFailure "expected asymmetric bit case to be rejected"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".tl") . takeExtension)
@@ -1137,6 +1142,42 @@ bit4MultiClauseProgram =
             ]
         }
     ]
+
+-- f :: (Bit, Bit) <-> (Bit, Bit)
+-- f (b0, b1) =
+--   case (b0, b1) of
+--     (0, 0) -> (0, 0)
+--     (0, 1) -> (0, 1)
+--     (1, q) -> (1, q)
+asymmetricBitCaseProgram :: Program
+asymmetricBitCaseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction (TTuple [bit, bit]) (TTuple [bit, bit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "b0", PName "b1"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PTuple [PName "b0", PName "b1"]))
+                      [ ( PTuple [PLitUnresolved 0, PLitUnresolved 0]
+                        , ELeftExpr (PTuple [PLitUnresolved 0, PLitUnresolved 0])
+                        )
+                      , ( PTuple [PLitUnresolved 0, PLitUnresolved 1]
+                        , ELeftExpr (PTuple [PLitUnresolved 0, PLitUnresolved 1])
+                        )
+                      , ( PTuple [PLitUnresolved 1, PName "q"]
+                        , ELeftExpr (PTuple [PLitUnresolved 1, PName "q"])
+                        )
+                      ]
+                }
+            ]
+        }
+    ]
+  where
+    bit = TPrim TBit
+
 
 checkExample :: FilePath -> IO ()
 checkExample fname = do
