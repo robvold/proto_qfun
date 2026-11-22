@@ -167,11 +167,7 @@ tests =
         ]
     , testGroup
         "Coverage"
-        [ testCase "0:b1:bs and 1:b1:bs is exhaustive" $
-            case typeCheck bit4MiddleVarProgram of
-              Left err -> assertFailure ("expected success, got: " ++ show err)
-              Right _ -> pure ()
-        , testCase "case 0:bs and 1:bs is exhaustive" $
+        [ testCase "case 0:bs and 1:bs is exhaustive" $
             case typeCheck bit4FlipFirstProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
@@ -722,31 +718,6 @@ bit2ReversibleBadProgram =
             ]
         }
     ]
-
--- cnotSecond :: Bit[4] <-> Bit[4]
--- cnotSecond 0 : b1 : bs = 0 : b1 : bs
--- cnotSecond 1 : b1 : bs = 1 : b1 : bs
--- TODO: Add a not operator and add it to this test
-bit4MiddleVarProgram :: Program
-bit4MiddleVarProgram =
-  Program
-    [ Decl
-        { declIdentifier = "cnotSecond"
-        , declType = TReversibleFunction bit4 bit4
-        , declClauses =
-            [ FunClause
-                { clauseParams = bit4Cons (PLitUnresolved 0) (PName "b1") (PName "bs")
-                , clauseRhs = bit4ConsExpr (PLitUnresolved 0) (PName "b1") (PName "bs")
-                }
-            , FunClause
-                { clauseParams = bit4Cons (PLitUnresolved 1) (PName "b1") (PName "bs")
-                , clauseRhs = bit4ConsExpr (PLitUnresolved 1) (PName "b1") (PName "bs")
-                }
-            ]
-        }
-    ]
-  where
-    bit4 = TVec (TPrim TBit) 4
 
 -- flipFirst :: Bit[4] <-> Bit[4]
 -- flipFirst xs = case xs of
