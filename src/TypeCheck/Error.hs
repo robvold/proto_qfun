@@ -36,6 +36,11 @@ data TypeError
   | ReversibleCardinalityError String String
   | ReservedNameError Identifier ReservedNameKind
   | NegativeVectorSizeError Integer
+  | InexhaustiveArms
+  | OverlappingArms
+  | NonEqualArmLengths [Int]
+  | NotCorrectArmLengthError Integer Integer
+  | ConditionalSwapErrorWithScrutunee
 
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
@@ -82,6 +87,17 @@ instance Show TypeError where
     "declaration name conflicts with builtin: " ++ name
   show (NegativeVectorSizeError n) =
     "vector size must be non-negative: " ++ show n
+  show InexhaustiveArms =
+    "patterns are not exhaustive"
+  show OverlappingArms =
+    "arms overlap"
+  show (NonEqualArmLengths lengths) =
+    "patterns have non-equal lengths: " ++ intercalate ", " (map show lengths)
+  show (NotCorrectArmLengthError expected actual) =
+    "pattern has length " ++ show actual ++ " but expected " ++ show expected
+  show ConditionalSwapErrorWithScrutunee =
+    "conditional swap error with scrutunee, scrutunee cannot be conditionally swapped"
+
 
 showArgumentCount :: FunctionArity -> String
 showArgumentCount NoArguments = "no arguments"

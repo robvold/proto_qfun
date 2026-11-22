@@ -2,9 +2,10 @@ module TypeChecker (typeCheck) where
 
 import AST (Program (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Check (checkDecl)
+import TypeCheck.Checker (checkDecl)
 import TypeCheck.Helpers (buildDeclMap)
 import TypeCheck.Error (TypeError (..))
+import TypeCheck.CaseChecker (checkDeclCoverage)
 import TypeCheck.LinearityChecker (checkLinearity)
 import TypeCheck.Monad (TCState (..), runTC)
 import Control.Monad.State
@@ -37,6 +38,6 @@ typeCheck program = runTC $ do
     declMap <- buildDeclMap program
     modify (\s -> s { declerations = declMap })
     -- Check + elab each decl to TypedAST
-    prog <- TypedAST.Program <$> mapM checkDecl (programDecls program)
-    checkLinearity prog
-    pure prog
+    decls <- mapM checkDecl (programDecls program)
+    checkLinearity (TypedAST.Program decls)
+    TypedAST.Program <$> mapM checkDeclCoverage decls

@@ -71,9 +71,10 @@ library
       TypeChecker
       TypeCheck.Monad
       TypeCheck.Helpers
-      TypeCheck.Check
+      TypeCheck.Checker
       TypeCheck.LinearityChecker
       TypeCheck.Error   
+      TypeCheck.CaseChecker
 
     build-depends:
         base ^>=4.22.0.0,

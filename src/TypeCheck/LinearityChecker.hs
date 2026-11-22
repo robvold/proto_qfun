@@ -22,7 +22,6 @@ checkDeclLin decl = do
   modify $ \s -> s {inReversibleContext = rev}
   checkReversibleCardinality (T.declType decl) -- Only checks for reversible functions.
   mapM_ checkClauseLin (T.declClauses decl) -- Checks linear use of variables in all types of functions
-
   -- Checks that at least one non-reversible function is used in a non-reversible context.
   unless rev $
     case T.declType decl of
@@ -86,7 +85,7 @@ assertNoUnused = do
 isNonReversibleFunction :: T.Identifier -> TC Bool
 isNonReversibleFunction name = do
   decls <- gets declerations
-  pure $ case Map.lookup name decls `orElse` Map.lookup name builtins of
+  pure $ case Map.lookup name decls `orElse` fmap fst (Map.lookup name builtins) of
     Just (TReversibleFunction _ _) -> False
     Just _ -> True
     Nothing -> False
@@ -98,8 +97,8 @@ isNonReversibleFunction name = do
 -- In a -> body, record that a non-reversible calls was used (for should-be-<-> check).
 checkCall :: T.Identifier -> TC ()
 checkCall name = do
-  rev <- gets inReversibleContext
   nonRev <- isNonReversibleFunction name
+  rev <- gets inReversibleContext
   if rev
     then when nonRev $ throwTC (ReversibleCallError name)
     else when nonRev $ modify (\s -> s { usedNonReversible = True })
@@ -120,6 +119,8 @@ bindLeft (T.PTuple es) = mapM_ bindLeft es
 bindLeft (T.PDataType _) = pure ()
 bindLeft (T.PAppFunction name _) =
   throwTC (FunctionApplicationInPatternError name)
+bindLeft (T.PBuiltin b _) =
+  throwTC (FunctionApplicationInPatternError (show b))
 bindLeft (T.PAppFunctionNoArg name) =
   throwTC (FunctionApplicationInPatternError name)
 
@@ -167,11 +168,14 @@ checkLeft (T.PDataType _) = pure ()
 checkLeft (T.PAppFunction name arg) = do
   checkCall name
   checkLeft arg
+checkLeft (T.PBuiltin b arg) = do
+  checkCall (show b)
+  checkLeft arg
 checkLeft (T.PAppFunctionNoArg name) =
   checkCall name
 
 --------------------------------------------------------------------------------
--- Cardinality / same space size (for <-> discipline)
+-- Cardinality (for <-> functions)
 --------------------------------------------------------------------------------
 
 -- TODO: Simplify this part when potentially removing peano numbers.
@@ -237,8 +241,3 @@ mulSize (Factors c1 q1) (Factors c2 q2) =
     mulQuantum x NoQuantum = x
     mulQuantum (HilbertSpace a) (HilbertSpace b) = HilbertSpace (a * b)
 
--- TODO: Tenk på senere
--- Kan man duplisere klassisk data?
-   -- Sier nei nå, ser hvordan det påvirker på underligende representasjon, final compile target.
--- Må lengde alltid perserveres? Men da får man problem med rekursive kall?
-   -- Eller skal man bare perservere lengden på rev-funcs?

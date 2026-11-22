@@ -32,7 +32,7 @@ cabal test
 ## Debugging
 ``` bash
 cabal repl
-parseTensorLang "test" "your code"
+parseProtoQfun "test" "your code"
 ```
 
 ## TODO:

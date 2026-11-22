@@ -1,10 +1,11 @@
-module TypeCheck.Check (
+module TypeCheck.Checker (
   checkDecl,
 ) where
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, isConstructorName)
+import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, elabType, isConstructorName)
+import TypeCheck.CaseChecker (checkPatternCoverage)
 import TypeCheck.Error (FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..), intToNat, natToInt)
@@ -16,6 +17,7 @@ checkDecl decl = do
   let funTy = declType decl
   funTy' <- elabFunType funTy
   clauses <- mapM (checkFunClause (declInputType funTy) (declOutputType funTy)) (declClauses decl)
+  modify $ \s -> s { definedClauses = Map.insert (declIdentifier decl) clauses (definedClauses s) }
   pure
     TypedAST.Decl
       { TypedAST.declIdentifier = declIdentifier decl
@@ -51,7 +53,7 @@ lookupFunction name = do
   decls <- gets declerations
   case Map.lookup name decls of
     Just ty -> pure (Just ty)
-    Nothing -> pure (Map.lookup name builtins)
+    Nothing -> pure (fmap fst (Map.lookup name builtins))
 
 addVariable :: Identifier -> TypeExpr -> TC ()
 addVariable name ty = do
@@ -82,7 +84,6 @@ bindPattern (Just _) PNoArg =
 bindPattern (Just expectedType) pat =
   bindTypePattern expectedType pat
 
--- Strip outer Pattern and match against a concrete type.
 bindTypePattern :: TypeExpr -> Pattern -> TC TypedAST.Pattern
 bindTypePattern expectedType (PLeftExpr le) =
   TypedAST.PLeftExpr <$> bindLeftPattern expectedType le
@@ -104,7 +105,6 @@ bindLeftPattern expectedType (PName name) =
 -- Tuple: one argument that is a tuple of sub-patterns.
 bindLeftPattern (TTuple tys) (PTuple pats)
   | length tys == length pats =
-      -- uncurry lets bindLeftPattern (which takes two arguments) be used with each (ty, pat) pair from zip tys pats.
       TypedAST.PTuple <$> mapM (uncurry bindLeftPattern) (zip tys pats)
   | otherwise =
       throwTC (InvalidPatternError "tuple pattern has wrong arity")
@@ -168,6 +168,8 @@ checkExpr _ (ECase _ []) =
 checkExpr expected (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   arms' <- mapM (checkCaseArm scrutTy expected) arms
+  ty' <- elabType scrutTy
+  checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
   pure (TypedAST.ECase scrut' arms')
 
 -- One case arm: bind pattern vars for the body only, then restore variables.
@@ -186,8 +188,7 @@ checkLetBinding (pat, rhs) = do
   pat' <- bindLeftPattern ty pat
   pure (TypedAST.PLeftExpr pat', rhs')
 
--- TODO: Rename to inferType or something similar.
--- Synthesize the type of an expression (also build TypedAST).
+-- Infer the type of an expression.
 synthExpr :: Expr -> TC (TypeExpr, TypedAST.Expr)
 synthExpr (ELeftExpr le) = do
   (ty, le') <- synthLeftExpr le
@@ -196,7 +197,6 @@ synthExpr (ELet bindings body) = do
   bindings' <- mapM checkLetBinding bindings
   (ty, body') <- synthExpr body
   pure (ty, TypedAST.ELetExpr bindings' body')
--- Case: result type from the first arm; other arms must match it.
 synthExpr (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   case arms of
@@ -205,7 +205,10 @@ synthExpr (ECase scrut arms) = do
     ((pat, body) : rest) -> do
       (resultTy, firstArm) <- synthCaseArm scrutTy pat body -- Checks first arm
       restArms <- mapM (checkCaseArm scrutTy resultTy) rest -- Checks arms agains type of first arm
-      pure (resultTy, TypedAST.ECase scrut' (firstArm : restArms))
+      let arms' = firstArm : restArms
+      ty' <- elabType scrutTy
+      checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
+      pure (resultTy, TypedAST.ECase scrut' arms')
 
 synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.LeftExpr, TypedAST.Expr))
 synthCaseArm scrutTy pat body = do
@@ -237,7 +240,7 @@ synthLeftExpr (PApply name arg) =
   checkCallResult name (Just arg)
 synthLeftExpr (PName name) =
   resolveName name
--- Lit heuristic without expected type: Nat.
+-- Lit heuristic without expected type: Nat. --TODO: Change here
 synthLeftExpr (PLitUnresolved n)
   | n >= 0 =
       pure (TPrim TNat, TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
@@ -260,7 +263,6 @@ synthConsTail elemTy n (PCons e es) = do
   e' <- checkLeftExpr elemTy e
   (ty, es') <- synthConsTail elemTy (n + 1) es
   pure (ty, TypedAST.PCons e' es')
--- The tail is a vector, and each cons in front adds one to its length.
 synthConsTail elemTy n rest = do
   (restTy, rest') <- synthLeftExpr rest
   case restTy of
@@ -270,20 +272,17 @@ synthConsTail elemTy n rest = do
       throwTC (CannotSynthesizeError "list tail must be a vector of the same element type")
 
 
--- Check a left-expression against an expected type (also build TypedAST).
+-- Check a left-expression against an expected type.
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
 -- Peano successor at Nat: fold closed Succ … Zero into LitNat.
 checkLeftExpr (TPrim TNat) (PApply "Succ" arg) =
   checkLeftExpr (TPrim TNat) arg >>= succNat
--- Function application.
 checkLeftExpr expected (PApply name arg) =
   checkCall expected name (Just arg)
--- Live variable, nullary data, or nullary function.
 checkLeftExpr expected (PName name) = do
   (actual, name') <- resolveName name
   requireCompatible expected actual
   pure name'
--- Numeric literals at Nat / Bit.
 checkLeftExpr (TPrim TNat) (PLitUnresolved n)
   | n >= 0 =
       pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
@@ -298,7 +297,6 @@ checkLeftExpr (TPrim TBit) (PLitUnresolved n)
       throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
 checkLeftExpr _ (PLitUnresolved _) =
   throwTC (FunctionArgumentTypeError "literal at incompatible type")
--- Tuples.
 checkLeftExpr (TTuple tys) (PTuple es)
   | length tys == length es =
       TypedAST.PTuple <$> mapM (uncurry checkLeftExpr) (zip tys es)
@@ -308,7 +306,6 @@ checkLeftExpr (TTuple _) _ =
   throwTC (FunctionArgumentTypeError "expected a tuple expression")
 checkLeftExpr _ (PTuple _) =
   throwTC (FunctionArgumentTypeError "tuple expression used at non-tuple type")
--- Sized vectors.
 checkLeftExpr (TVec _ 0) PNil =
   pure TypedAST.PNil
 checkLeftExpr (TVec _ _) PNil =
@@ -333,17 +330,17 @@ checkCall expected name mArg = do
   requireCompatible expected out
   pure le'
 
--- Type-check a call; return result type and TypedAST app node.
+-- Type-check a call
 checkCallResult :: Identifier -> Maybe LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 checkCallResult "qinit" (Just arg) = do
   arg' <- checkLeftExpr (TPrim TNat) arg
   n <- expectClosedNat arg'
-  pure (TVec (TPrim TQubit) n, TypedAST.PAppFunction "qinit" arg')
+  pure (TVec (TPrim TQubit) n, TypedAST.PBuiltin TypedAST.BQinit arg')
 checkCallResult "measure" (Just arg) = do
   (argTy, arg') <- synthLeftExpr arg
   case argTy of
     TVec (TPrim TQubit) n ->
-      pure (TVec (TPrim TBit) n, TypedAST.PAppFunction "measure" arg')
+      pure (TVec (TPrim TBit) n, TypedAST.PBuiltin TypedAST.BMeasure arg')
     _ ->
       throwTC (FunctionArgumentTypeError "measure expects a qubit vector")
 checkCallResult name mArg = do
@@ -355,18 +352,20 @@ checkCallResult name mArg = do
       case (funTy, mArg) of
         (TNonReversibleFunctionNoArg out, Nothing) ->
           pure (out, TypedAST.PAppFunctionNoArg name)
-        (TNonReversibleFunctionNoArg _, Just _) ->
-          throwTC (FunctionArityError name NoArguments OneArgument)
         (TNonReversibleFunction inp out, Just arg) -> do
           arg' <- checkLeftExpr inp arg
-          pure (out, TypedAST.PAppFunction name arg')
+          pure (out, appNode name arg')
         (TReversibleFunction inp out, Just arg) -> do
           arg' <- checkLeftExpr inp arg
-          pure (out, TypedAST.PAppFunction name arg')
-        (TNonReversibleFunction _ _, Nothing) ->
+          pure (out, appNode name arg')
+        (TNonReversibleFunctionNoArg _, Just _) ->
+          throwTC (FunctionArityError name NoArguments OneArgument)
+        (_, _) ->
           throwTC (FunctionArityError name OneArgument NoArguments)
-        (TReversibleFunction _ _, Nothing) ->
-          throwTC (FunctionArityError name OneArgument NoArguments)
+  where
+    appNode fun argNode = case Map.lookup fun builtins of
+      Just (_, Just tag) -> TypedAST.PBuiltin tag argNode
+      _ -> TypedAST.PAppFunction fun argNode
 
 expectClosedNat :: TypedAST.LeftExpr -> TC Integer
 expectClosedNat (TypedAST.PDataType (TypedAST.LitNat nat)) =

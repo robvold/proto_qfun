@@ -3,7 +3,7 @@ module Main (main) where
 import Compile.Eval (evalOutcomes, evalProgram)
 import Compiler (compile)
 import HQP.PrettyPrint (showProgram)
-import Parser (parseTensorLang)
+import Parser (parseProtoQfun)
 import System.Directory (doesFileExist)
 import System.Environment
   ( getArgs,
@@ -30,7 +30,7 @@ runFile fname dumpIr = do
     then failure ("File not found: " ++ fname)
     else do
       s <- readFile fname
-      case parseTensorLang fname s of
+      case parseProtoQfun fname s of
         Left err -> failure err
         Right prog ->
           case typeCheck prog of

@@ -20,19 +20,16 @@ data CompileError
   | UnknownFunctionError Identifier
   | RebindingVariableError Identifier
   | FunctionArityError Identifier String
-  | ValueKindMismatchError String ValueKind ValueKind -- context, expected, actual
-  | InvalidOpError String -- gates / qinit / measure
+  | InvalidOpError String 
   | InvalidPatternError String
   | InvalidCaseError String
   | CompileBugError String
-  | UnsupportedError String -- planned feature, not implemented yet
+  | MeasurementError String
+  | LiteralError String
+  | NotSupportedYetError String -- planned feature, not implemented yet
   deriving (Eq)
 
-instance Show ValueKind where
-  show KindWires = "qubit wire(s)"
-  show KindBits = "bit(s)"
-  show KindNat = "Nat"
-  show KindTuple = "tuple"
+
 
 instance Show CompileError where
   show MissingMainError =
@@ -47,8 +44,6 @@ instance Show CompileError where
     "rebinding variable: " ++ name
   show (FunctionArityError name msg) =
     "function " ++ name ++ " " ++ msg
-  show (ValueKindMismatchError ctx expected actual) =
-    ctx ++ ": expected " ++ show expected ++ ", got " ++ show actual
   show (InvalidOpError msg) =
     msg
   show (InvalidPatternError msg) =
@@ -57,5 +52,9 @@ instance Show CompileError where
     "invalid case: " ++ msg
   show (CompileBugError msg) =
     "compiler bug: " ++ msg
-  show (UnsupportedError msg) =
-    "unsupported: " ++ msg
+  show (NotSupportedYetError msg) =
+    "not supported yet: " ++ msg
+  show (MeasurementError msg) =
+    "measurement error: " ++ msg
+  show (LiteralError msg) =
+    "literal error: " ++ msg

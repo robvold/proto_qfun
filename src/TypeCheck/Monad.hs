@@ -6,6 +6,7 @@ module TypeCheck.Monad (
 ) where
 
 import AST (Identifier, FunctionTypeExpression, TypeExpr)
+import qualified TypedAST
 import qualified Data.Map as Map
 import Control.Monad.State
 import TypeCheck.Error (TypeError)
@@ -16,7 +17,8 @@ data TCState = TCState {
     liveVar :: [Identifier], -- live variables
     killedVar :: [Identifier], -- killed variables
     inReversibleContext :: Bool, -- True while checking a <-> function body
-    usedNonReversible :: Bool -- True if a -> body called a non-reversible function
+    usedNonReversible :: Bool, -- True if a -> body called a non-reversible function
+    definedClauses :: Map.Map Identifier [TypedAST.FunClause] -- typed clauses of decls checked so far
 }
 
 
@@ -29,7 +31,8 @@ runTC m = evalStateT m (TCState {
     liveVar = [],
     killedVar = [],
     inReversibleContext = False,
-    usedNonReversible = False
+    usedNonReversible = False,
+    definedClauses = mempty
   })
 
 throwTC :: TypeError -> TC a
