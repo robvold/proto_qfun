@@ -112,7 +112,7 @@ data DataType
 
 -- | Surface expressions
 data Expr
-  = ELetExpr [(Pattern, Expr)] Expr
+  = ELetExpr (Pattern, Expr) Expr
   | ECase Expr [(LeftExpr, Expr)]
   | ELeftExpr LeftExpr
   deriving (Eq, Show)
