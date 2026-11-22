@@ -188,8 +188,7 @@ checkLetBinding (pat, rhs) = do
   pat' <- bindLeftPattern ty pat
   pure (TypedAST.PLeftExpr pat', rhs')
 
--- TODO: Rename to inferType or something similar.
--- Synthesize the type of an expression (also build TypedAST).
+-- Infer the type of an expression.
 synthExpr :: Expr -> TC (TypeExpr, TypedAST.Expr)
 synthExpr (ELeftExpr le) = do
   (ty, le') <- synthLeftExpr le
@@ -198,7 +197,6 @@ synthExpr (ELet bindings body) = do
   bindings' <- mapM checkLetBinding bindings
   (ty, body') <- synthExpr body
   pure (ty, TypedAST.ELetExpr bindings' body')
--- Case: result type from the first arm; other arms must match it.
 synthExpr (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   case arms of
@@ -242,7 +240,7 @@ synthLeftExpr (PApply name arg) =
   checkCallResult name (Just arg)
 synthLeftExpr (PName name) =
   resolveName name
--- Lit heuristic without expected type: Nat.
+-- Lit heuristic without expected type: Nat. --TODO: Change here
 synthLeftExpr (PLitUnresolved n)
   | n >= 0 =
       pure (TPrim TNat, TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
@@ -265,7 +263,6 @@ synthConsTail elemTy n (PCons e es) = do
   e' <- checkLeftExpr elemTy e
   (ty, es') <- synthConsTail elemTy (n + 1) es
   pure (ty, TypedAST.PCons e' es')
--- The tail is a vector, and each cons in front adds one to its length.
 synthConsTail elemTy n rest = do
   (restTy, rest') <- synthLeftExpr rest
   case restTy of
@@ -275,20 +272,17 @@ synthConsTail elemTy n rest = do
       throwTC (CannotSynthesizeError "list tail must be a vector of the same element type")
 
 
--- Check a left-expression against an expected type (also build TypedAST).
+-- Check a left-expression against an expected type.
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
 -- Peano successor at Nat: fold closed Succ … Zero into LitNat.
 checkLeftExpr (TPrim TNat) (PApply "Succ" arg) =
   checkLeftExpr (TPrim TNat) arg >>= succNat
--- Function application.
 checkLeftExpr expected (PApply name arg) =
   checkCall expected name (Just arg)
--- Live variable, nullary data, or nullary function.
 checkLeftExpr expected (PName name) = do
   (actual, name') <- resolveName name
   requireCompatible expected actual
   pure name'
--- Numeric literals at Nat / Bit.
 checkLeftExpr (TPrim TNat) (PLitUnresolved n)
   | n >= 0 =
       pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
@@ -303,7 +297,6 @@ checkLeftExpr (TPrim TBit) (PLitUnresolved n)
       throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
 checkLeftExpr _ (PLitUnresolved _) =
   throwTC (FunctionArgumentTypeError "literal at incompatible type")
--- Tuples.
 checkLeftExpr (TTuple tys) (PTuple es)
   | length tys == length es =
       TypedAST.PTuple <$> mapM (uncurry checkLeftExpr) (zip tys es)
@@ -313,7 +306,6 @@ checkLeftExpr (TTuple _) _ =
   throwTC (FunctionArgumentTypeError "expected a tuple expression")
 checkLeftExpr _ (PTuple _) =
   throwTC (FunctionArgumentTypeError "tuple expression used at non-tuple type")
--- Sized vectors.
 checkLeftExpr (TVec _ 0) PNil =
   pure TypedAST.PNil
 checkLeftExpr (TVec _ _) PNil =

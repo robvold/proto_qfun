@@ -241,8 +241,3 @@ mulSize (Factors c1 q1) (Factors c2 q2) =
     mulQuantum x NoQuantum = x
     mulQuantum (HilbertSpace a) (HilbertSpace b) = HilbertSpace (a * b)
 
--- TODO: Tenk på senere
--- Kan man duplisere klassisk data?
-   -- Sier nei nå, ser hvordan det påvirker på underligende representasjon, final compile target.
--- Må lengde alltid perserveres? Men da får man problem med rekursive kall?
-   -- Eller skal man bare perservere lengden på rev-funcs?

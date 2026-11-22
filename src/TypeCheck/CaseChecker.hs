@@ -56,33 +56,6 @@ clausesToCase clauses
 -- Exhaustive and orthogonality checking of patterns
 --------------------------------------------------------------------------------
 
--- TODO: Look into this
--- Question: Should this be allowed?
--- Looks more like RFun, with a first match policy.
--- f :: Bit[2] <-> Bit[2]
--- f [0,0] = [0,1]
--- f [0,1] = [0,0]
--- f b = b
--- This could compile down to "DirectSum X Id", so it could be considerd a valid function.
--- I will not allow this for now, but we could allow it in the future!
--- Write about this in the report, and argue that I don't want any hidden behavior.
-
--- Should this also typecheck? 
--- It only flips the first bit and keeps the rest of the array unchanged.
--- f :: Bit[2] <-> Bit[2]
--- f 0: qs = 1 : qs
--- f 1: qs = 0 : qs
-
--- This should typecheck
--- f :: Bit[4] <-> Bit[4]
--- f 0 : b1 : bs = 0 : b1 : bs
--- f 1 : b1 : bs = 1 : (not b1) : bs
-
--- f :: Bit[4] <-> Bit[4]
--- f 0 : bs = 1 : bs
--- f 1 : bs = 0 : bs
-
-
 -- Total classical bits. Qubits and other fields contribute 0.
 bitWidth :: TypeExpr -> Integer
 bitWidth (TPrim TBit) = 1
@@ -148,7 +121,7 @@ bitSlots (TPrim TBit) (PDataType (LitBit (Bit b))) =
   Just (BitPrefix [Literal b])
 bitSlots (TVec (TPrim TBit) n) le =
   vecSlots n le
-bitSlots (TTuple ts) (PTuple es) -- TODO: Check that non-correct arity of tuple is caught before or after this.
+bitSlots (TTuple ts) (PTuple es)
   | length ts == length es =
       BitPrefix . concat <$> traverse (uncurry component) (zip ts es)
 bitSlots ty _
