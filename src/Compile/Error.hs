@@ -20,13 +20,13 @@ data CompileError
   | UnknownFunctionError Identifier
   | RebindingVariableError Identifier
   | FunctionArityError Identifier String
-  | InvalidOpError String -- gates / qinit / measure
+  | InvalidOpError String 
   | InvalidPatternError String
   | InvalidCaseError String
   | CompileBugError String
   | MeasurementError String
   | LiteralError String
-  | UnsupportedError String -- planned feature, not implemented yet
+  | NotSupportedYetError String -- planned feature, not implemented yet
   deriving (Eq)
 
 
@@ -52,8 +52,8 @@ instance Show CompileError where
     "invalid case: " ++ msg
   show (CompileBugError msg) =
     "compiler bug: " ++ msg
-  show (UnsupportedError msg) =
-    "unsupported: " ++ msg
+  show (NotSupportedYetError msg) =
+    "not supported yet: " ++ msg
   show (MeasurementError msg) =
     "measurement error: " ++ msg
   show (LiteralError msg) =

@@ -6,7 +6,7 @@ module Compile.Monad (
   emptyState,
   runComp,
   throwC,
-  unsupported,
+  notSupportedYet,
   emitGate,
   flushPending,
   emitStep,
@@ -56,8 +56,8 @@ runComp m = evalStateT m emptyState
 throwC :: CompileError -> Comp a
 throwC = lift . Left
 
-unsupported :: String -> Comp a
-unsupported = throwC . UnsupportedError
+notSupportedYet :: String -> Comp a
+notSupportedYet = throwC . NotSupportedYetError
 
 -- | Adds a single qubit gate as a pending gate.
 emitGate :: QOp -> Comp ()

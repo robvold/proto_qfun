@@ -20,7 +20,7 @@ import Compile.Monad
     flushPending,
     widthOfRegister,
     throwC,
-    unsupported,
+    notSupportedYet,
   )
 import HQP.QOp.Syntax (QOp (..), Step (..), (>:))
 import qualified TypedAST as T
@@ -50,7 +50,7 @@ compileLeft decls lExpr = case lExpr of
       Just v' -> pure v'
       Nothing -> throwC (UnboundVariableError name)
   T.PDataType (T.LitNat _) ->
-    throwC (UnsupportedError "numbers are only the qinit argument")
+    throwC (LiteralError "numbers are only the qinit argument")
   T.PDataType (T.LitBit _) ->
     gets csLit >>= \case
       Just _ -> pure (VWires [])
@@ -80,7 +80,7 @@ compileBuiltin decls b arg = case b of
       let width = natToInt n
       have <- gets csWidth
       case have of
-        Just _ -> unsupported "multiple qinit (single register only for now)"
+        Just _ -> notSupportedYet "multiple qinit (single register only for now)"
         Nothing -> do
           modify $ \s -> s {csWidth = Just width}
           pure (VWires [0 .. width - 1])
@@ -159,7 +159,7 @@ callUserNoArg decls decl = case T.declClauses decl of
   [T.FunClause {T.clauseParams = T.PLeftExpr _}] ->
     throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument, got none")
   _ ->
-    unsupported ("multi-clause or empty function: " ++ T.declIdentifier decl)
+    throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
 
 callUser :: DeclMap -> T.Decl -> T.LeftExpr -> Comp Value
 callUser decls decl arg = case T.declClauses decl of
@@ -171,7 +171,7 @@ callUser decls decl arg = case T.declClauses decl of
   [T.FunClause {T.clauseParams = T.PNoArg}] ->
     throwC (FunctionArityError (T.declIdentifier decl) "expected no arguments, got 1")
   _ ->
-    unsupported ("multi-clause or empty function: " ++ T.declIdentifier decl)
+    throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
 
 measureWires :: [Int] -> Comp Value
 measureWires ws = do
@@ -344,6 +344,7 @@ bindTupleWires (p : ps) ws = case p of
     case ws of
       (w : rest) -> bindName name (VWires [w]) >> bindTupleWires ps rest
       [] -> throwC (InvalidPatternError "tuple pattern arity mismatch")
-  T.PCons {} -> unsupported "nested cons in tuple pattern"
+  T.PCons {} -> notSupportedYet "nested cons in tuple pattern"
+  T.PTuple {} -> notSupportedYet "nested tuple in tuple pattern"
   _ -> throwC (CompileBugError ("unsupported tuple pattern element: " ++ show p))
 bindTupleWires [] (_ : _) = throwC (InvalidPatternError "tuple pattern arity mismatch")
