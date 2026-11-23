@@ -2,7 +2,8 @@ module Main (main) where
 
 import Compile.Eval (evalOutcomes, evalProgram)
 import Compiler (compile)
-import HQP  
+import HQP.PrettyPrint (showProgram)
+import HQP.QOp.Syntax (Program) 
 import Parser (parseProtoQfun)
 import System.Directory (doesFileExist)
 import System.Environment

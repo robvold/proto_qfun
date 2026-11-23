@@ -1,5 +1,6 @@
 # Proto QFun
-This is a language heavily inspired by RFun, but with Quantum gates as a part of the language. 
+
+A reversible quantum programming language
 
 ## Running
 
@@ -11,13 +12,13 @@ cabal run proto-qfun -- example_programs/bell_pair_measure.qf
 
 Prints measurement bits, e.g. `outcomes: 0 0`.
 
-Dump the compiled HQP IR instead of running it:
+Dump the compiled HQP Circuit instead of running it:
 
 ```bash
 cabal run proto-qfun -- --print example_programs/entaglement.qf
 ```
 
-Run all example programs (eval):
+Run all example programs:
 
 ```shell
 ./scripts/run_example_programs.sh
@@ -30,7 +31,7 @@ cabal test
 ```
 
 ## Debugging
-``` bash
+```bash
 cabal repl
 parseProtoQfun "test" "your code"
 ```
