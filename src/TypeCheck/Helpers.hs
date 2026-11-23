@@ -8,6 +8,7 @@ module TypeCheck.Helpers (
   requireCompatible,
   elabFunType,
   elabType,
+  nestLets,
 ) where
 
 import AST (Decl (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), PrimType (..))
@@ -125,3 +126,9 @@ elabFunType (TReversibleFunction i o) = do
   i' <- elabType i
   o' <- elabType o
   pure (TypedAST.TReversibleFunction i' o')
+
+
+
+nestLets :: [(TypedAST.Pattern, TypedAST.Expr)] -> TypedAST.Expr -> TypedAST.Expr
+nestLets [] body = body
+nestLets (b : bs) body = TypedAST.ELetExpr b (nestLets bs body)

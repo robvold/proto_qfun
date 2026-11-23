@@ -32,16 +32,12 @@ import Types (Bit (..), natToInt)
 
 compileExpr :: DeclMap -> T.Expr -> Comp Value
 compileExpr decls expr = case expr of
-  T.ELetExpr binds body -> do
-    mapM_ (compileBind decls) binds
+  T.ELetExpr (pat, rhs) body -> do
+    val <- compileExpr decls rhs
+    bindPattern pat val
     compileExpr decls body
   T.ECase scrut arms -> compileCase decls scrut arms
   T.ELeftExpr le -> compileLeft decls le
-
-compileBind :: DeclMap -> (T.Pattern, T.Expr) -> Comp ()
-compileBind decls (pat, rhs) = do
-  val <- compileExpr decls rhs
-  bindPattern pat val
 
 compileLeft :: DeclMap -> T.LeftExpr -> Comp Value
 compileLeft decls lExpr = case lExpr of
@@ -286,9 +282,9 @@ stripArm (pat, body) = case stripBitPattern pat of
     pure (patBit, leaf, Just rest, body')
 
 stripBitExpr :: T.Expr -> Comp (Bit, T.Expr)
-stripBitExpr (T.ELetExpr bs e) = do
-  (b, e') <- stripBitExpr e
-  pure (b, T.ELetExpr bs e')
+stripBitExpr (T.ELetExpr binding body) = do
+  (b, body') <- stripBitExpr body
+  pure (b, T.ELetExpr binding body')
 stripBitExpr (T.ECase scrut arms) = do
   gone <- mapM (\(pat, body) -> stripBitExpr body >>= \(b, body') -> pure (b, (pat, body'))) arms
   case gone of
