@@ -2,7 +2,7 @@ module Main (main) where
 
 import Compile.Eval (evalOutcomes, evalProgram)
 import Compiler (compile)
-import HQP.PrettyPrint (showProgram)
+import HQP  
 import Parser (parseProtoQfun)
 import System.Directory (doesFileExist)
 import System.Environment
@@ -12,6 +12,8 @@ import System.Environment
 import System.Exit (ExitCode (..), exitWith)
 import System.IO (hPutStrLn, stderr)
 import TypeChecker (typeCheck)
+import Control.Monad
+import Data.Bifunctor (first)
 
 main :: IO ()
 main = do
@@ -24,31 +26,27 @@ main = do
       failure $ "Usage: " ++ prog ++ " [--print] FILE"
 
 runFile :: FilePath -> Bool -> IO ()
-runFile fname dumpIr = do
+runFile fname printCirc = do
   exists <- doesFileExist fname
-  if not exists
-    then failure ("File not found: " ++ fname)
-    else do
-      s <- readFile fname
-      case parseProtoQfun fname s of
-        Left err -> failure err
-        Right prog ->
-          case typeCheck prog of
-            Left err -> failure ("Type error: " ++ show err)
-            Right typed ->
-              case compile typed of
-                Left err -> failure ("Compile error: " ++ show err)
-                Right hqp ->
-                  if dumpIr
-                    then
-                      putStrLn $
-                        case showProgram hqp of
-                          "" -> "-- empty HQP program"
-                          shown -> shown
-                    else case evalProgram hqp of
-                      Left err -> failure ("Eval error: " ++ err)
-                      Right result ->
-                        putStrLn (formatOutcomes (evalOutcomes result))
+  unless exists $ failure ("File not found: " ++ fname)
+  source <- readFile fname
+  prog <- finish $ parseProtoQfun fname source
+  typed <- finish $ first (\e -> "Type error: " ++ show e) (typeCheck prog)
+  hqp <- finish $ first (\e -> "Compile error: " ++ show e) (compile typed)
+  putStrLn =<< resultText printCirc hqp
+
+resultText :: Bool -> Program -> IO String
+resultText True hqp = pure $ case showProgram hqp of
+  "" -> "-- empty HQP program"
+  shown -> shown
+resultText False [] = pure (formatOutcomes [])
+resultText False hqp = do
+  result <- finish $ first ("Eval error: " ++) (evalProgram hqp)
+  pure (formatOutcomes (evalOutcomes result))
+
+finish :: Either String a -> IO a
+finish (Right x) = pure x
+finish (Left err) = failure err
 
 formatOutcomes :: [Bool] -> String
 formatOutcomes [] = "outcomes: (none)"
