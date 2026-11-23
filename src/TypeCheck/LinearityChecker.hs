@@ -132,8 +132,8 @@ bindLeft (T.PAppFunctionNoArg name) =
 checkExpr :: T.Expr -> TC ()
 checkExpr (T.ELeftExpr le) =
   checkLeft le
-checkExpr (T.ELetExpr bindings body) = do
-  mapM_ checkLetBinding bindings
+checkExpr (T.ELetExpr binding body) = do
+  checkLetBinding binding
   checkExpr body
 checkExpr (T.ECase scrut arms) = do -- TODO: Extra check this code.
   checkExpr scrut
