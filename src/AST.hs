@@ -1,5 +1,3 @@
--- | Abstract syntax for the tensor / reversible surface language (see
--- @example_programs/*.tl@). 
 module AST (
   Identifier,
   Program (..),
@@ -95,15 +93,3 @@ tupleLeftExpr = PTuple
 -- | Build a list pattern from elements ([x, y] desugaring).
 listPattern :: [LeftExpr] -> Pattern
 listPattern = PLeftExpr . listLeftExpr
-
--- Maybe add in the future to the language:
--- Sequenzing and tensoring of functions/operators/gates
--- Shorthand syntax/type signature for polymorphic sized arrays ([a, n] -> [a])
--- Polymorphic type signature for functions
--- Ancilla type signature for the types: Int, An (Int -> Int) <-> Int, here is (Int -> Int) kept static over the course of the computation
--- guards on case expressions
--- Possibilty to add sum types
--- Possible other changes to the language from RFun
--- Maybe add a position for identifiers
--- Gates and standard data types will be added lower in compilation chain in a IR-AST
--- Change the definition of quantum data to a recursive type Qdata = Qubit (some value) | Qubit ... Qdata

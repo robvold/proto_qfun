@@ -12,14 +12,14 @@ tests :: TestTree
 tests =
   testGroup
     "Parser"
-    [ testCase "bell_pair_measure.tl" $ do
-        source <- readFile "example_programs/bell_pair_measure.tl"
-        case parseProtoQfun "example_programs/bell_pair_measure.tl" source of
+    [ testCase "bell_pair_measure.qf" $ do
+        source <- readFile "example_programs/bell_pair_measure.qf"
+        case parseProtoQfun "example_programs/bell_pair_measure.qf" source of
           Left err -> assertFailure err
           Right prog -> prog @?= bellPairMeasureExpected
-    , testCase "entaglement.tl" $ do
-        source <- readFile "example_programs/entaglement.tl"
-        case parseProtoQfun "example_programs/entaglement.tl" source of
+    , testCase "entaglement.qf" $ do
+        source <- readFile "example_programs/entaglement.qf"
+        case parseProtoQfun "example_programs/entaglement.qf" source of
           Left err -> assertFailure err
           Right prog -> prog @?= entanglementExpected
     ]

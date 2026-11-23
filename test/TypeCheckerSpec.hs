@@ -244,7 +244,7 @@ tests =
               Right _ -> assertFailure "expected asymmetric bit case to be rejected"
         ]
     , testCase "example programs typecheck" $
-        mapM_ checkExample . filter ((== ".tl") . takeExtension)
+        mapM_ checkExample . filter ((== ".qf") . takeExtension)
           =<< listDirectory "example_programs"
     ]
 

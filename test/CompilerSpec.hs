@@ -26,7 +26,7 @@ tests =
     [ testGroup
       "Example Programs"
         [ testCase "quantumTeleport and quantumTeleport2 compile to the same HQP" $ do -- This one might get removed, and doesn't necessarily need to be true.
-            let path = "example_programs/quantum_teleportation.tl"
+            let path = "example_programs/quantum_teleportation.qf"
             src <- readFile path
             case parseProtoQfun path src of
               Left err -> assertFailure err
@@ -35,15 +35,13 @@ tests =
                 listed <- compileEntry "quantumTeleport2" prog
                 nested @?= listed
         , testCase "Bell pair: measured bits are correlated" $ do
-            hqp <- compileFile "example_programs/bell_pair_measure.tl"
-            -- Measure [0,1] → outcomes newest-first [b0, b1]
+            hqp <- compileFile "example_programs/bell_pair_measure.qf"
             mapM_ (assertBell hqp) [defaultRng, 0.0 : defaultRng, 0.9 : defaultRng]
         , testCase "feed-forward: second bit equals the first" $ do
-            hqp <- compileFile "example_programs/measurement_feedforward.tl"
-            -- Measure [0] then Measure [1] → outcomes [b1, b0]
+            hqp <- compileFile "example_programs/measurement_feedforward.qf"
             mapM_ (assertFeedForward hqp) [defaultRng, 0.0 : defaultRng, 0.9 : defaultRng]
         , testCase "teleport |000⟩: Alice's two bits are measured" $ do
-            hqp <- compileFile "example_programs/quantum_teleportation.tl"
+            hqp <- compileFile "example_programs/quantum_teleportation.qf"
             mapM_
               (assertTwoBits hqp)
               [defaultRng, 0.0 : 0.0 : defaultRng, 0.9 : 0.9 : defaultRng]
