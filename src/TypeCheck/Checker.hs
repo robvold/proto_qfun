@@ -4,7 +4,7 @@ module TypeCheck.Checker (
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, elabType, isConstructorName)
+import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, elabType, isConstructorName, nestLets)
 import TypeCheck.CaseChecker (checkPatternCoverage)
 import TypeCheck.Error (FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
@@ -160,7 +160,7 @@ checkExpr expected (ELeftExpr le) =
 checkExpr expected (ELet bindings body) = do
   bindings' <- mapM checkLetBinding bindings
   body' <- checkExpr expected body
-  pure (TypedAST.ELetExpr bindings' body')
+  pure (nestLets bindings' body')
 -- Case: synth scrutinee, bind each arm pattern, check body at expected type.
 -- Qubit opacity via pattern rules (no forbidQubitMatch); register split on vectors still ok.
 checkExpr _ (ECase _ []) =
@@ -196,7 +196,7 @@ synthExpr (ELeftExpr le) = do
 synthExpr (ELet bindings body) = do
   bindings' <- mapM checkLetBinding bindings
   (ty, body') <- synthExpr body
-  pure (ty, TypedAST.ELetExpr bindings' body')
+  pure (ty, nestLets bindings' body')
 synthExpr (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   case arms of
