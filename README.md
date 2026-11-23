@@ -34,20 +34,3 @@ cabal test
 cabal repl
 parseProtoQfun "test" "your code"
 ```
-
-## TODO:
-- Clean up parser
-
-## Possible features to the language:
-- New array-type to encase qubits and bits, that all functions working on (qu)bits work with instead of working with (qu)bits
-- piping and tensor syntax to simplify circuit/function description
-
-
-### Notes on partial function application for my language
-A possible way to have partial function application is to have the functions as ancilla. Or maybe use a helper function. 
-``` haskell
-f :: a -> b -> c  
-(f y) . g  x -- Partial application.  
-Let f’ = f y In g f’ x 
-G :: (a -> b -> c) -> a <-> b
-```
