@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Evaluate all runnable .tl files in example_programs/ (default CLI: eval).
+# Evaluate all runnable .qf files in example_programs
 
 set -uo pipefail
 
@@ -7,10 +7,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 shopt -s nullglob
-files=(example_programs/*.tl)
+files=(example_programs/*.qf)
 
 if ((${#files[@]} == 0)); then
-  echo "No .tl files found in example_programs/" >&2
+  echo "No .qf files found in example_programs/" >&2
   exit 1
 fi
 
@@ -19,7 +19,7 @@ failed=0
 
 for file in "${files[@]}"; do
   case "$(basename "$file")" in
-    (possible_syntactic_suggar.tl) continue #Skip possible_syntactic_suggar.tl — notes only, no main.
+    (possible_syntactic_suggar.qf) continue #Skip possible_syntactic_suggar.qf — notes only, no main.
   esac
   echo "=== $file ==="
   err="$(mktemp)"
