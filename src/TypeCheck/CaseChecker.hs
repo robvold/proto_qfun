@@ -184,8 +184,8 @@ split (ECase scrut arms) = do
   orthogonal scrut
   unless (allRhsAreBits arms) $ checkScrutunee arms
   concat <$> traverse (split . snd) arms
-split (ELetExpr binds body) = do
-  mapM_ (orthogonal . snd) binds
+split (ELetExpr (_pat, rhs) body) = do
+  orthogonal rhs
   split body
 split other = pure [other]
 
@@ -235,13 +235,15 @@ checkScrutunee arms = do
 -- Simplify an expression. A case on a known bit continues into that arm.
 reduceExpr :: Seen -> Expr -> TC Expr
 reduceExpr seen (ELeftExpr le) = ELeftExpr <$> reduceLeft seen le
-reduceExpr seen (ELetExpr binds body) = do
-  (keptRev, substs) <- foldM (reduceBind seen) ([], []) binds -- kept is bindings that couldn't be substituted away, substs is list of substitutions
-  case reverse keptRev of
-    [] -> reduceExpr seen (applyBinds substs body)
-    kept -> do
-      body' <- reduceExpr seen (applyBinds substs body)
-      pure (ELetExpr kept body')
+reduceExpr seen (ELetExpr (pat, rhs) body) = do
+  rhs' <- reduceExpr seen rhs
+  case (pat, rhs') of
+    (PLeftExpr p, ELeftExpr le)
+      | Just bindings <- matchLeft p le ->
+          reduceExpr seen (applyBinds bindings body)
+    _ -> do
+      body' <- reduceExpr seen body
+      pure (ELetExpr (pat, rhs') body')
 reduceExpr seen (ECase scrut arms) = do
   scrut' <- reduceExpr seen scrut
   case scrut' of
@@ -266,16 +268,6 @@ reduceLeft seen (PAppFunction name arg) = do
 reduceLeft seen (PCons a b) = PCons <$> reduceLeft seen a <*> reduceLeft seen b
 reduceLeft seen (PTuple es) = PTuple <$> traverse (reduceLeft seen) es
 reduceLeft _ other = pure other
-
-reduceBind :: Seen -> ([(Pattern, Expr)], [(Identifier, LeftExpr)]) -> (Pattern, Expr) -> TC ([(Pattern, Expr)], [(Identifier, LeftExpr)])
-reduceBind seen (kept, substitutions) (pat, rhs) = do
-  rhs' <- reduceExpr seen (applyBinds substitutions rhs)
-  case (pat, rhs') of
-    (PLeftExpr p, ELeftExpr le)
-      | Just bindings <- matchLeft p le ->
-          pure (kept, substitutions ++ bindings)
-    _ ->
-      pure ((pat, rhs') : kept, filter (\(x, _) -> not (patBinds x pat)) substitutions)
 
 type Seen = [(Identifier, LeftExpr)]
 
@@ -316,13 +308,9 @@ applyBinds binds expr = foldl (\e (x, le) -> substExpr x le e) expr binds
 
 substExpr :: Identifier -> LeftExpr -> Expr -> Expr
 substExpr name le (ELeftExpr e) = ELeftExpr (substLeft name le e)
-substExpr name le (ELetExpr binds body) =
-  ELetExpr (map substBind binds) body'
-  where
-    substBind (pat, rhs) = (pat, substExpr name le rhs)
-    body'
-      | any (patBinds name . fst) binds = body
-      | otherwise = substExpr name le body
+substExpr name le (ELetExpr (pat, rhs) body) =
+  let body' = if patBinds name pat then body else substExpr name le body
+  in ELetExpr (pat, substExpr name le rhs) body'
 substExpr name le (ECase scrut arms) =
   ECase (substExpr name le scrut) (map substArm arms)
   where
@@ -350,19 +338,16 @@ leftBinds name (PCons a b) = leftBinds name a || leftBinds name b
 leftBinds name (PTuple es) = any (leftBinds name) es
 leftBinds _ _ = False
 
+-- Expressions are already reduced, so we can just unify the expressions.
 unifyExpr :: M.Map Identifier LeftExpr -> Expr -> Expr -> Maybe (M.Map Identifier LeftExpr)
 unifyExpr sub (ELeftExpr a) (ELeftExpr b) = unifyLeft sub a b
-unifyExpr sub (ELetExpr bs1 e1) (ELetExpr bs2 e2)
-  | length bs1 == length bs2 = do
-      sub' <- foldM unifyBind sub (zip bs1 bs2)
-      unifyExpr sub' e1 e2
-  where
-    unifyBind s ((p1, r1), (p2, r2)) = do
-      s' <- unifyExpr s r1 r2
-      case (p1, p2) of
-        (PNoArg, PNoArg) -> Just s'
-        (PLeftExpr a, PLeftExpr b) -> unifyLeft s' a b
-        _ -> Nothing
+unifyExpr sub (ELetExpr (pat1, rhs1) e1) (ELetExpr (pat2, rhs2) e2) = do
+  sub' <- unifyExpr sub rhs1 rhs2
+  sub'' <- case (pat1, pat2) of
+    (PNoArg, PNoArg) -> Just sub'
+    (PLeftExpr a, PLeftExpr b) -> unifyLeft sub' a b
+    _ -> Nothing
+  unifyExpr sub'' e1 e2
 unifyExpr sub (ECase s1 arms1) (ECase s2 arms2)
   | length arms1 == length arms2 = do
       sub' <- unifyExpr sub s1 s2

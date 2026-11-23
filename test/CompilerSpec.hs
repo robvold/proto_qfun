@@ -184,23 +184,21 @@ caseTestingProgram =
                 { T.clauseParams = T.PLeftExpr (list [T.PVar "q1", T.PVar "q2", T.PVar "q3"])
                 , T.clauseRhs =
                     T.ELetExpr
-                      [ ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                      ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
                         , T.ELeftExpr
                             (T.PBuiltin T.BMeasure (list [T.PVar "q1", T.PVar "q2"]))
-                        )
-                      ]
+                      )
                       ( T.ECase
                           (T.ELeftExpr (T.PVar "b1"))
                           [ ( bit False
                             , T.ELetExpr
-                                [ ( T.PLeftExpr (list [T.PVar "b2'", T.PVar "b3'"])
-                                  , T.ELeftExpr
-                                      ( T.PAppFunction
-                                          "functionThatTakesABitAndAQubit"
-                                          (T.PTuple [T.PVar "b2", T.PVar "q3"])
-                                      )
-                                  )
-                                ]
+                                ( T.PLeftExpr (list [T.PVar "b2'", T.PVar "b3'"])
+                                , T.ELeftExpr
+                                    ( T.PAppFunction
+                                        "functionThatTakesABitAndAQubit"
+                                        (T.PTuple [T.PVar "b2", T.PVar "q3"])
+                                    )
+                                )
                                 (elist [bit False, T.PVar "b2'", T.PVar "b3'"])
                             )
                           , ( bit True
@@ -237,10 +235,9 @@ caseTestingProgram =
                 { T.clauseParams = T.PLeftExpr (T.PTuple [T.PVar "b", T.PVar "q"])
                 , T.clauseRhs =
                     T.ELetExpr
-                      [ ( T.PLeftExpr (T.PVar "bq")
+                      ( T.PLeftExpr (T.PVar "bq")
                         , T.ELeftExpr (T.PBuiltin T.BMeas (T.PVar "q"))
-                        )
-                      ]
+                      )
                       (elist [T.PVar "b", T.PVar "bq"])
                 }
             ]
@@ -286,43 +283,44 @@ conditionalSwapProgram =
                 { T.clauseParams = T.PNoArg
                 , T.clauseRhs =
                     T.ELetExpr
-                      [ ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
-                        , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat three)))
-                        )
-                      , ( T.PLeftExpr (T.PVar "q1'")
-                        , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "q1"))
-                        )
-                      , ( T.PLeftExpr (T.PVar "b0")
-                        , T.ELeftExpr (T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q0")))
-                        )
-                      ]
-                      ( T.ECase
-                          (T.ELeftExpr (T.PVar "b0"))
-                          [ ( bit False
-                            , T.ELetExpr
-                                [ ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
-                                  , T.ELeftExpr
-                                      ( T.PBuiltin
-                                          T.BMeasure
-                                          (list [T.PVar "q1'", T.PVar "q2"])
-                                      )
-                                  )
-                                ]
-                                (elist [bit False, T.PVar "b1", T.PVar "b2"])
-                            )
-                          , ( bit True
-                            , T.ELetExpr
-                                [ ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
-                                  , T.ELeftExpr
-                                      ( T.PBuiltin
-                                          T.BMeasure
-                                          (list [T.PVar "q1'", T.PVar "q2"])
-                                      )
-                                  )
-                                ]
-                                (elist [bit True, T.PVar "b2", T.PVar "b1"])
-                            )
-                          ]
+                      ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
+                      , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat three)))
+                      )
+                      ( T.ELetExpr
+                          ( T.PLeftExpr (T.PVar "q1'")
+                          , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "q1"))
+                          )
+                          ( T.ELetExpr
+                              ( T.PLeftExpr (T.PVar "b0")
+                              , T.ELeftExpr (T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q0")))
+                              )
+                              ( T.ECase
+                                  (T.ELeftExpr (T.PVar "b0"))
+                                  [ ( bit False
+                                    , T.ELetExpr
+                                        ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                                        , T.ELeftExpr
+                                            ( T.PBuiltin
+                                                T.BMeasure
+                                                (list [T.PVar "q1'", T.PVar "q2"])
+                                            )
+                                        )
+                                        (elist [bit False, T.PVar "b1", T.PVar "b2"])
+                                    )
+                                  , ( bit True
+                                    , T.ELetExpr
+                                        ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                                        , T.ELeftExpr
+                                            ( T.PBuiltin
+                                                T.BMeasure
+                                                (list [T.PVar "q1'", T.PVar "q2"])
+                                            )
+                                        )
+                                        (elist [bit True, T.PVar "b2", T.PVar "b1"])
+                                    )
+                                  ]
+                              )
+                          )
                       )
                 }
             ]
@@ -366,20 +364,21 @@ cnotProgram =
                 { T.clauseParams = T.PNoArg
                 , T.clauseRhs =
                     T.ELetExpr
-                      [ ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
-                        , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat two)))
-                        )
-                      , ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
-                        , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
-                        )
-                      ]
-                      ( T.ECase
-                          (elist [T.PVar "b0", T.PVar "b1"])
-                          [ (list [bit False, bit False], elist [bit False, bit False])
-                          , (list [bit False, bit True], elist [bit False, bit True])
-                          , (list [bit True, bit False], elist [bit True, bit True])
-                          , (list [bit True, bit True], elist [bit True, bit False])
-                          ]
+                      ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
+                      , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat two)))
+                      )
+                      ( T.ELetExpr
+                          ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
+                          , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
+                          )
+                          ( T.ECase
+                              (elist [T.PVar "b0", T.PVar "b1"])
+                              [ (list [bit False, bit False], elist [bit False, bit False])
+                              , (list [bit False, bit True], elist [bit False, bit True])
+                              , (list [bit True, bit False], elist [bit True, bit True])
+                              , (list [bit True, bit True], elist [bit True, bit False])
+                              ]
+                          )
                       )
                 }
             ]
@@ -419,20 +418,21 @@ flippedCnotProgram =
                 { T.clauseParams = T.PNoArg
                 , T.clauseRhs =
                     T.ELetExpr
-                      [ ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
-                        , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat two)))
-                        )
-                      , ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
-                        , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
-                        )
-                      ]
-                      ( T.ECase
-                          (elist [T.PVar "b0", T.PVar "b1"])
-                          [ (list [bit False, bit False], elist [bit False, bit False])
-                          , (list [bit False, bit True], elist [bit True, bit True])
-                          , (list [bit True, bit False], elist [bit True, bit False])
-                          , (list [bit True, bit True], elist [bit False, bit True])
-                          ]
+                      ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
+                      , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat two)))
+                      )
+                      ( T.ELetExpr
+                          ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
+                          , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
+                          )
+                          ( T.ECase
+                              (elist [T.PVar "b0", T.PVar "b1"])
+                              [ (list [bit False, bit False], elist [bit False, bit False])
+                              , (list [bit False, bit True], elist [bit True, bit True])
+                              , (list [bit True, bit False], elist [bit True, bit False])
+                              , (list [bit True, bit True], elist [bit False, bit True])
+                              ]
+                          )
                       )
                 }
             ]
