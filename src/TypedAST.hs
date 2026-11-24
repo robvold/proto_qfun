@@ -95,7 +95,7 @@ data LeftExpr
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
   | PDataType DataType
-  | PBuiltin Builtin LeftExpr -- H, X, CNOT, meas, qinit, and the other HQP operations
+  | PBuiltin Builtin LeftExpr -- H, X, CNOT, meas, and the other HQP operations
   | PAppFunction Identifier LeftExpr -- user function application, e.g. @not b@
   | PAppFunctionNoArg Identifier -- quantumTeleport
   | PQinit Integer -- qinit with a number of qubits

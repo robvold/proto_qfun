@@ -16,24 +16,24 @@ import TypeCheck.Monad (TC, throwTC)
 import qualified Data.Map as Map
 import Control.Monad (foldM)
 
--- Builtin signatures. The tag is Nothing for qinit and measure.
-builtins :: Map.Map Identifier (FunctionTypeExpression, Maybe TypedAST.Builtin)
+
+builtins :: Map.Map Identifier (FunctionTypeExpression, TypedAST.Builtin)
 builtins = Map.fromList
-  [ ("H", (TReversibleFunction qubit qubit, Just TypedAST.BH))
-  , ("I", (TReversibleFunction qubit qubit, Just TypedAST.BI))
-  , ("X", (TReversibleFunction qubit qubit, Just TypedAST.BX))
-  , ("Y", (TReversibleFunction qubit qubit, Just TypedAST.BY))
-  , ("Z", (TReversibleFunction qubit qubit, Just TypedAST.BZ))
-  , ("S", (TReversibleFunction qubit qubit, Just TypedAST.BS))
-  , ("T", (TReversibleFunction qubit qubit, Just TypedAST.BT))
-  , ("CNOT", (TReversibleFunction (TVec qubit 2) (TVec qubit 2), Just TypedAST.BCNOT))
-  , ("CX", (TReversibleFunction (TVec qubit 2) (TVec qubit 2), Just TypedAST.BCNOT))
-  , ("meas", (TNonReversibleFunction qubit (TPrim TBit), Just TypedAST.BMeas))
-  -- Sizes are filled in at the call
-  , ("measure", (TNonReversibleFunction (TVec qubit 1) (TVec (TPrim TBit) 1), Nothing))
-  , ("toffoli", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
-  , ("CCX", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
-  , ("CCNOT", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
+  [ ("H", (TReversibleFunction qubit qubit, TypedAST.BH))
+  , ("I", (TReversibleFunction qubit qubit, TypedAST.BI))
+  , ("X", (TReversibleFunction qubit qubit, TypedAST.BX))
+  , ("Y", (TReversibleFunction qubit qubit, TypedAST.BY))
+  , ("Z", (TReversibleFunction qubit qubit, TypedAST.BZ))
+  , ("S", (TReversibleFunction qubit qubit, TypedAST.BS))
+  , ("T", (TReversibleFunction qubit qubit, TypedAST.BT))
+  , ("CNOT", (TReversibleFunction (TVec qubit 2) (TVec qubit 2), TypedAST.BCNOT))
+  , ("CX", (TReversibleFunction (TVec qubit 2) (TVec qubit 2), TypedAST.BCNOT))
+  , ("meas", (TNonReversibleFunction qubit (TPrim TBit), TypedAST.BMeas))
+  -- Measure is special: its size is filled in at the call
+  , ("measure", (TNonReversibleFunction (TVec qubit 1) (TVec (TPrim TBit) 1), TypedAST.BMeasure))
+  , ("toffoli", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
+  , ("CCX", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
+  , ("CCNOT", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
   ]
   where
     qubit = TPrim TQubit
@@ -42,7 +42,7 @@ builtins = Map.fromList
 isBuiltinName :: Identifier -> Bool
 isBuiltinName name = name == "qinit" || Map.member name builtins
 
--- Reject user declarations that collide with constructors or builtins.
+-- Reject user declarations that collide with builtins.
 validateDeclIdentifier :: Identifier -> TC ()
 validateDeclIdentifier name
   | isBuiltinName name =

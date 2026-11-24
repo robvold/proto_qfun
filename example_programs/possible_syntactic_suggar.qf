@@ -9,6 +9,3 @@
 -- (>>) :: (Qubit <-> Qubit), (Qubit -> a) <-> (Qubit -> a) 
 -- (>>) Pipes the result of one function into the argument of another function. First function cannot contain measurement
 
--- Standard library: measure :: Qubit[n] -> Bit[n] (builtin, n is the length of the argument)
--- qinit :: Nat -> Qubit[n] (builtin, n is the closed Nat argument)
--- meas :: Qubit -> Bit (builtin)

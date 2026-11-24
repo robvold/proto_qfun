@@ -335,5 +335,5 @@ checkCallResult name mArg = do
           throwTC (FunctionArityError name OneArgument NoArguments)
   where
     appNode fun argNode = case Map.lookup fun builtins of
-      Just (_, Just tag) -> TypedAST.PBuiltin tag argNode
+      Just (_, tag) -> TypedAST.PBuiltin tag argNode
       _ -> TypedAST.PAppFunction fun argNode
