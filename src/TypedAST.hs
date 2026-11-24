@@ -44,7 +44,7 @@ data FunctionTypeExpression
   | TReversibleFunction TypeExpr TypeExpr
   deriving (Eq, Show)
 
-data PrimType = TNat | TBit | TQubit  
+data PrimType = TBit | TQubit  
   deriving (Eq, Show)
 
 data TypeExpr

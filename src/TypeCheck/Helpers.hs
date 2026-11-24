@@ -1,21 +1,18 @@
 -- | Shared typechecker tables and pure/TC utilities (no big AST walks).
 module TypeCheck.Helpers (
-  builtins,
-  nullaryData,
-  succNat,
-  isConstructorName,
+  isBuiltinName,
   buildDeclMap,
   requireCompatible,
   elabFunType,
   elabType,
   nestLets,
+  builtins,
 ) where
 
 import AST (Decl (..), Identifier, Program (..), FunctionTypeExpression (..), TypeExpr (..), PrimType (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Error (TypeError (..), ReservedNameKind (..))
+import TypeCheck.Error (TypeError (..))
 import TypeCheck.Monad (TC, throwTC)
-import Types (Nat (..))
 import qualified Data.Map as Map
 import Control.Monad (foldM)
 
@@ -34,7 +31,6 @@ builtins = Map.fromList
   , ("meas", (TNonReversibleFunction qubit (TPrim TBit), Just TypedAST.BMeas))
   -- Sizes are filled in at the call
   , ("measure", (TNonReversibleFunction (TVec qubit 1) (TVec (TPrim TBit) 1), Nothing))
-  , ("qinit", (TNonReversibleFunction (TPrim TNat) (TVec qubit 1), Nothing))
   , ("toffoli", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
   , ("CCX", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
   , ("CCNOT", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), Just TypedAST.BToffoli))
@@ -50,7 +46,7 @@ isBuiltinName name = name == "qinit" || Map.member name builtins
 validateDeclIdentifier :: Identifier -> TC ()
 validateDeclIdentifier name
   | isBuiltinName name =
-      throwTC (ReservedNameError name BuiltinName)
+      throwTC (ReservedNameError name)
   | otherwise =
       pure ()
 

@@ -1,7 +1,6 @@
 module TypeCheck.Error (
   TypeError (..),
   FunctionArity (..),
-  ReservedNameKind (..),
 ) where
 
 import AST (Identifier, TypeExpr)
@@ -76,7 +75,7 @@ instance Show TypeError where
       ++ inp
       ++ " vs "
       ++ out
-  show (ReservedNameError name BuiltinName) =
+  show (ReservedNameError name) =
     "declaration name conflicts with builtin: " ++ name
   show (NegativeVectorSizeError n) =
     "vector size must be non-negative: " ++ show n

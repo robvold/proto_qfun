@@ -379,7 +379,10 @@ unifyLeft sub a b = go (chase sub a) (chase sub b)
       | f == g = Just sub
     go (PBuiltin tag x) (PBuiltin tag' y)
       | tag == tag' = unifyLeft sub x y
+    go (PQinit n) (PQinit m)
+      | n == m = Just sub
     go _ _ = Nothing
+    
 
     unifyMany s [] [] = Just s
     unifyMany s (x : xs) (y : ys) = do

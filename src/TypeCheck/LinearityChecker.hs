@@ -5,7 +5,7 @@ module TypeCheck.LinearityChecker (
 import qualified TypedAST as T
 import AST (FunctionTypeExpression (..))
 import TypeCheck.Error (TypeError (..))
-import TypeCheck.Helpers (builtins)
+import TypeCheck.Helpers (builtins)  
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import qualified Data.Map as Map
 import Control.Monad (when, unless)
@@ -83,6 +83,7 @@ assertNoUnused = do
 
 -- True if name is a known non-reversible function (user decl or builtin).
 isNonReversibleFunction :: T.Identifier -> TC Bool
+isNonReversibleFunction "qinit" = pure True
 isNonReversibleFunction name = do
   decls <- gets declerations
   pure $ case Map.lookup name decls `orElse` fmap fst (Map.lookup name builtins) of
@@ -123,6 +124,8 @@ bindLeft (T.PBuiltin b _) =
   throwTC (FunctionApplicationInPatternError (show b))
 bindLeft (T.PAppFunctionNoArg name) =
   throwTC (FunctionApplicationInPatternError name)
+bindLeft (T.PQinit _) =
+  throwTC (FunctionApplicationInPatternError "qinit")
 
 
 --------------------------------------------------------------------------------
@@ -173,12 +176,12 @@ checkLeft (T.PBuiltin b arg) = do
   checkLeft arg
 checkLeft (T.PAppFunctionNoArg name) =
   checkCall name
+checkLeft (T.PQinit _) =
+  checkCall "qinit"
 
 --------------------------------------------------------------------------------
 -- Cardinality (for <-> functions)
 --------------------------------------------------------------------------------
-
--- TODO: Simplify this part when potentially removing peano numbers.
 
 -- One classical factor and one quantum factor.
 data SpaceSize = Factors ClassicalFactor QuantumFactor
@@ -187,7 +190,6 @@ data SpaceSize = Factors ClassicalFactor QuantumFactor
 data ClassicalFactor
   = NoClassical
   | Discrete Integer
-  | Countable
   deriving (Show, Eq)
 
 data QuantumFactor
@@ -205,7 +207,6 @@ checkReversibleCardinality _ = pure ()
 cardinality :: T.TypeExpr -> SpaceSize
 cardinality (T.TPrim T.TBit) = Factors (Discrete 2) NoQuantum
 cardinality (T.TPrim T.TQubit) = Factors NoClassical (HilbertSpace 2)
-cardinality (T.TPrim T.TNat) = Factors Countable NoQuantum
 cardinality (T.TVec t n) = raiseSize n (cardinality t)
 cardinality (T.TTuple ts) =
   foldr mulSize (Factors NoClassical NoQuantum) (map cardinality ts)
@@ -218,8 +219,6 @@ raiseSize n (Factors c q) = Factors (raiseClassical n c) (raiseQuantum n q)
     raiseClassical :: Integer -> ClassicalFactor -> ClassicalFactor
     raiseClassical _ NoClassical = NoClassical
     raiseClassical m (Discrete k) = Discrete (k ^ m)
-    raiseClassical 0 Countable = Discrete 1
-    raiseClassical _ Countable = Countable
     raiseQuantum :: Integer -> QuantumFactor -> QuantumFactor
     raiseQuantum _ NoQuantum = NoQuantum
     raiseQuantum m (HilbertSpace d) = HilbertSpace (d ^ m)
@@ -233,9 +232,6 @@ mulSize (Factors c1 q1) (Factors c2 q2) =
     mulClassical NoClassical x = x
     mulClassical x NoClassical = x
     mulClassical (Discrete a) (Discrete b) = Discrete (a * b)
-    mulClassical Countable (Discrete _) = Countable
-    mulClassical (Discrete _) Countable = Countable
-    mulClassical Countable Countable = Countable
     mulQuantum :: QuantumFactor -> QuantumFactor -> QuantumFactor
     mulQuantum NoQuantum x = x
     mulQuantum x NoQuantum = x
