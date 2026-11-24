@@ -1,7 +1,6 @@
 module TypeCheck.Error (
   TypeError (..),
   FunctionArity (..),
-  ReservedNameKind (..),
 ) where
 
 import AST (Identifier, TypeExpr)
@@ -10,11 +9,6 @@ import Data.List (intercalate)
 data FunctionArity
   = NoArguments
   | OneArgument
-
-data ReservedNameKind
-  = ConstructorName
-  | BuiltinName
-  deriving (Eq, Show)
 
 data TypeError 
   = FunctionArgumentTypeError String 
@@ -34,8 +28,7 @@ data TypeError
   | ReversibleCallError Identifier
   | ShouldBeReversibleError Identifier
   | ReversibleCardinalityError String String
-  | ReservedNameError Identifier ReservedNameKind
-  | NegativeVectorSizeError Integer
+  | ReservedNameError Identifier
   | InexhaustiveArms
   | OverlappingArms
   | NonEqualArmLengths [Int]
@@ -81,12 +74,8 @@ instance Show TypeError where
       ++ inp
       ++ " vs "
       ++ out
-  show (ReservedNameError name ConstructorName) =
-    "declaration name conflicts with constructor: " ++ name
-  show (ReservedNameError name BuiltinName) =
+  show (ReservedNameError name) =
     "declaration name conflicts with builtin: " ++ name
-  show (NegativeVectorSizeError n) =
-    "vector size must be non-negative: " ++ show n
   show InexhaustiveArms =
     "patterns are not exhaustive"
   show OverlappingArms =

@@ -24,7 +24,7 @@ import Compile.Monad
   )
 import HQP.QOp.Syntax (QOp (..), Step (..), (>:))
 import qualified TypedAST as T
-import Types (Bit (..), natToInt)
+import Types (Bit (..))
 
 ------------------------------------------------------------------------
 -- Expressions
@@ -45,8 +45,13 @@ compileLeft decls lExpr = case lExpr of
     gets (Map.lookup name . csEnv) >>= \case
       Just v' -> pure v'
       Nothing -> throwC (UnboundVariableError name)
-  T.PDataType (T.LitNat _) ->
-    throwC (LiteralError "numbers are only the qinit argument")
+  T.PQinit n -> do
+    have <- gets csWidth
+    case have of
+      Just _ -> notSupportedYet "multiple qinit"
+      Nothing -> do
+        modify $ \s -> s {csWidth = Just (fromInteger n)}
+        pure (VWires [0 .. fromInteger n - 1])
   T.PDataType (T.LitBit _) ->
     gets csLit >>= \case
       Just _ -> pure (VWires [])
@@ -71,16 +76,6 @@ compileAppNoArg decls name =
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
 compileBuiltin decls b arg = case b of
-  T.BQinit -> case arg of
-    T.PDataType (T.LitNat n) -> do
-      let width = natToInt n
-      have <- gets csWidth
-      case have of
-        Just _ -> notSupportedYet "multiple qinit (single register only for now)"
-        Nothing -> do
-          modify $ \s -> s {csWidth = Just width}
-          pure (VWires [0 .. width - 1])
-    _ -> throwC (InvalidOpError "qinit expects a number")
   T.BH -> gate1q H
   T.BX -> gate1q X
   T.BY -> gate1q Y

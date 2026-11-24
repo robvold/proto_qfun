@@ -13,7 +13,7 @@ module TypedAST (
   Identifier,
 ) where
 
-import Types (Bit, Nat)
+import Types (Bit)
 
 
 -- | Surface identifiers (@main@, @q0@, @H@, etc.).
@@ -44,7 +44,7 @@ data FunctionTypeExpression
   | TReversibleFunction TypeExpr TypeExpr
   deriving (Eq, Show)
 
-data PrimType = TNat | TBit | TQubit  
+data PrimType = TBit | TQubit  
   deriving (Eq, Show)
 
 data TypeExpr
@@ -72,7 +72,6 @@ data Builtin
   | BToffoli
   | BMeas
   | BMeasure
-  | BQinit
   deriving Eq
 
 instance Show Builtin where
@@ -88,7 +87,6 @@ instance Show Builtin where
     BToffoli -> "toffoli"
     BMeas -> "meas"
     BMeasure -> "measure"
-    BQinit -> "qinit"
 
 
 data LeftExpr
@@ -97,15 +95,14 @@ data LeftExpr
   | PNil -- empty list []
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
   | PDataType DataType
-  | PBuiltin Builtin LeftExpr -- H, X, CNOT, meas, qinit, and the other HQP operations
+  | PBuiltin Builtin LeftExpr -- H, X, CNOT, meas, and the other HQP operations
   | PAppFunction Identifier LeftExpr -- user function application, e.g. @not b@
   | PAppFunctionNoArg Identifier -- quantumTeleport
+  | PQinit Integer -- qinit with a number of qubits
   deriving (Eq, Show)
 
 data DataType
-  = LitNat Nat
-  | LitBit Bit
-  -- | LitQubit ...    -- later, if needed
+  = LitBit Bit
   deriving (Eq, Show)
 
 -- | Surface expressions

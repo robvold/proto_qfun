@@ -4,11 +4,11 @@ module TypeCheck.Checker (
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, requireCompatible, nullaryData, succNat, elabFunType, elabType, isConstructorName, nestLets)
+import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType, elabType, nestLets)
 import TypeCheck.CaseChecker (checkPatternCoverage)
-import TypeCheck.Error (FunctionArity (..), ReservedNameKind (ConstructorName), TypeError (..))
+import TypeCheck.Error (FunctionArity (..), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
-import Types (Bit (..), intToNat, natToInt)
+import Types (Bit (..))
 import qualified Data.Map as Map
 import Control.Monad.State
 
@@ -59,12 +59,11 @@ addVariable :: Identifier -> TypeExpr -> TC ()
 addVariable name ty = do
   vars <- gets variables
   decls <- gets declerations
-  case (Map.lookup name vars, Map.lookup name decls, Map.lookup name builtins, isConstructorName name) of
-    (Just _, _, _, _) -> throwTC (DuplicateIdentifierError ("variable already bound: " ++ name))
-    (_, Just _, _, _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
-    (_, _, Just _, _) -> throwTC (DuplicateIdentifierError ("variable name same as builtin function name: " ++ name))
-    (_, _, _, True) -> throwTC (ReservedNameError name ConstructorName)
-    (Nothing, Nothing, Nothing, _) -> modify (\s -> s { variables = Map.insert name ty (variables s) })
+  case (Map.lookup name vars, Map.lookup name decls, isBuiltinName name) of
+    (Just _, _, _) -> throwTC (DuplicateIdentifierError ("variable already bound: " ++ name))
+    (_, Just _, _) -> throwTC (DuplicateIdentifierError ("variable name same as function name: " ++ name))
+    (_, _, True) -> throwTC (DuplicateIdentifierError ("variable name same as builtin function name: " ++ name))
+    (Nothing, Nothing, False) -> modify (\s -> s { variables = Map.insert name ty (variables s) })
 
 -- Resets the typing environment. Used at the start of each function clause.
 resetVariables :: TC ()
@@ -90,19 +89,11 @@ bindTypePattern expectedType (PLeftExpr le) =
 bindTypePattern _ PNoArg =
   throwTC (InvalidPatternError "unexpected no-argument pattern")
 
--- Match a LeftExpr pattern against a concrete type (bind + elab).
+-- Match a LeftExpr pattern against a type
 bindLeftPattern :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
--- Nullary data (e.g. Peano Zero) or variable binding.
-bindLeftPattern expectedType (PName name) =
-  case Map.lookup name nullaryData of
-    Just (dt, ty) -> do
-      requireCompatible expectedType ty
-      pure (TypedAST.PDataType dt)
-    Nothing -> do
-      -- Any type can be bound to a single variable (Qubit, Bit, Nat, tuple, ...).
-      addVariable name expectedType
-      pure (TypedAST.PVar name)
--- Tuple: one argument that is a tuple of sub-patterns.
+bindLeftPattern expectedType (PName name) = 
+  addVariable name expectedType >>
+  pure (TypedAST.PVar name)
 bindLeftPattern (TTuple tys) (PTuple pats)
   | length tys == length pats =
       TypedAST.PTuple <$> mapM (uncurry bindLeftPattern) (zip tys pats)
@@ -131,24 +122,18 @@ bindLeftPattern _ (PCons _ _) =
   throwTC (InvalidPatternError "list pattern used at non-vector type")
 bindLeftPattern _ PNil =
   throwTC (InvalidPatternError "list pattern used at non-vector type")
-bindLeftPattern (TPrim TNat) (PLitUnresolved n)
-  | n >= 0 =
-      pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))   -- no live binding
-  | otherwise =
-      throwTC (InvalidPatternError "Nat literal must be non-negative")
-bindLeftPattern (TPrim TBit) (PLitUnresolved n)
+bindLeftPattern (TPrim TBit) (PBitLit n)
   | n == 0 =
       pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
   | n == 1 =
       pure (TypedAST.PDataType (TypedAST.LitBit (Bit True)))
   | otherwise =
       throwTC (InvalidPatternError "Bit literal must be 0 or 1")
-bindLeftPattern _ (PLitUnresolved _) =
+bindLeftPattern _ (PBitLit _) =
   throwTC (InvalidPatternError "literal pattern at incompatible type")
--- Peano successor at Nat: fold closed Succ … Zero into LitNat.
-bindLeftPattern (TPrim TNat) (PApply "Succ" arg) =
-  bindLeftPattern (TPrim TNat) arg >>= succNat
--- Function application is not allowed in patterns.
+bindLeftPattern _ (PQinit _) =
+  throwTC (InvalidPatternError "qinit is not allowed in a pattern")
+-- Function application is not allowed in patterns
 bindLeftPattern _ (PApply _ _) =
   throwTC (InvalidPatternError "function application not allowed in patterns")
 
@@ -222,30 +207,26 @@ synthCaseArm scrutTy pat body = do
 resolveName :: Identifier -> TC (TypeExpr, TypedAST.LeftExpr)
 resolveName name = do
   vars <- gets variables
-  case (Map.lookup name vars, Map.lookup name nullaryData) of
-    (Just ty, _) ->
+  case Map.lookup name vars of
+    (Just ty) ->
       pure (ty, TypedAST.PVar name)
-    (Nothing, Just (dt, ty)) ->
-      pure (ty, TypedAST.PDataType dt)
-    (Nothing, Nothing) ->
+    (Nothing) ->
       checkCallResult name Nothing
 
 -- Synthesize the type of a left-expression (also build TypedAST).
 synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
-synthLeftExpr (PApply "Succ" arg) = do
-  arg' <- checkLeftExpr (TPrim TNat) arg
-  result <- succNat arg'
-  pure (TPrim TNat, result)
+synthLeftExpr (PQinit n) =
+  pure (TVec (TPrim TQubit) n, TypedAST.PQinit n)
 synthLeftExpr (PApply name arg) =
   checkCallResult name (Just arg)
 synthLeftExpr (PName name) =
   resolveName name
--- Lit heuristic without expected type: Nat. --TODO: Change here
-synthLeftExpr (PLitUnresolved n)
-  | n >= 0 =
-      pure (TPrim TNat, TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
-  | otherwise =
-      throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
+synthLeftExpr (PBitLit 0) =
+  pure (TPrim TBit, TypedAST.PDataType (TypedAST.LitBit (Bit False)))
+synthLeftExpr (PBitLit 1) =
+  pure (TPrim TBit, TypedAST.PDataType (TypedAST.LitBit (Bit True)))
+synthLeftExpr (PBitLit _) =
+  throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
 synthLeftExpr (PTuple es) = do
   pairs <- mapM synthLeftExpr es
   pure (TTuple (map fst pairs), TypedAST.PTuple (map snd pairs))
@@ -274,29 +255,23 @@ synthConsTail elemTy n rest = do
 
 -- Check a left-expression against an expected type.
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
--- Peano successor at Nat: fold closed Succ … Zero into LitNat.
-checkLeftExpr (TPrim TNat) (PApply "Succ" arg) =
-  checkLeftExpr (TPrim TNat) arg >>= succNat
+checkLeftExpr expected (PQinit n) = do
+  requireCompatible expected (TVec (TPrim TQubit) n)
+  pure $ TypedAST.PQinit n
+checkLeftExpr (TPrim TBit) (PBitLit 0) =
+  pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
+checkLeftExpr (TPrim TBit) (PBitLit 1) =
+  pure (TypedAST.PDataType (TypedAST.LitBit (Bit True)))
+checkLeftExpr (TPrim TBit) (PBitLit _) =
+  throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
+checkLeftExpr _ (PBitLit _) =
+  throwTC (FunctionArgumentTypeError "literal at incompatible type")
 checkLeftExpr expected (PApply name arg) =
   checkCall expected name (Just arg)
 checkLeftExpr expected (PName name) = do
   (actual, name') <- resolveName name
   requireCompatible expected actual
   pure name'
-checkLeftExpr (TPrim TNat) (PLitUnresolved n)
-  | n >= 0 =
-      pure (TypedAST.PDataType (TypedAST.LitNat (intToNat n)))
-  | otherwise =
-      throwTC (FunctionArgumentTypeError "Nat literal must be non-negative")
-checkLeftExpr (TPrim TBit) (PLitUnresolved n)
-  | n == 0 =
-      pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
-  | n == 1 =
-      pure (TypedAST.PDataType (TypedAST.LitBit (Bit True)))
-  | otherwise =
-      throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
-checkLeftExpr _ (PLitUnresolved _) =
-  throwTC (FunctionArgumentTypeError "literal at incompatible type")
 checkLeftExpr (TTuple tys) (PTuple es)
   | length tys == length es =
       TypedAST.PTuple <$> mapM (uncurry checkLeftExpr) (zip tys es)
@@ -332,10 +307,6 @@ checkCall expected name mArg = do
 
 -- Type-check a call
 checkCallResult :: Identifier -> Maybe LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
-checkCallResult "qinit" (Just arg) = do
-  arg' <- checkLeftExpr (TPrim TNat) arg
-  n <- expectClosedNat arg'
-  pure (TVec (TPrim TQubit) n, TypedAST.PBuiltin TypedAST.BQinit arg')
 checkCallResult "measure" (Just arg) = do
   (argTy, arg') <- synthLeftExpr arg
   case argTy of
@@ -364,12 +335,5 @@ checkCallResult name mArg = do
           throwTC (FunctionArityError name OneArgument NoArguments)
   where
     appNode fun argNode = case Map.lookup fun builtins of
-      Just (_, Just tag) -> TypedAST.PBuiltin tag argNode
+      Just (_, tag) -> TypedAST.PBuiltin tag argNode
       _ -> TypedAST.PAppFunction fun argNode
-
-expectClosedNat :: TypedAST.LeftExpr -> TC Integer
-expectClosedNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
-  pure (fromIntegral (natToInt nat))
-expectClosedNat _ =
-  throwTC (FunctionArgumentTypeError "qinit size must be a closed Nat number")
-

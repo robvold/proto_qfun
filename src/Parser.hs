@@ -35,7 +35,7 @@ import Text.Megaparsec
     try,
   )
 import Text.Megaparsec.Char (spaceChar)
-import Text.Megaparsec.Char.Lexer (decimal, signed, skipLineComment, space)
+import Text.Megaparsec.Char.Lexer (decimal, skipLineComment, space)
 
 type Parser = Parsec Void String
 
@@ -49,15 +49,18 @@ spaceOrLineComment = space (void spaceChar) (skipLineComment "--") empty
 lexeme :: Parser a -> Parser a
 lexeme p = p <* horizontalSpace
 
-lInteger :: Parser Integer
-lInteger = lexeme $ signed horizontalSpace decimal
+
+-- Natural-number size in @qinit n@ and @Type[n]@.
+lDecimal :: Parser Integer
+lDecimal = lexeme decimal
 
 keywords :: [String]
 keywords =
   [ "let",
     "in",
     "case",
-    "of"
+    "of",
+    "qinit"
   ]
 
 possibleIdentifierChar :: Parser Char
@@ -71,13 +74,6 @@ lIdentifier = lexeme $ try $ do
   if name `elem` keywords
     then fail $ "reserved keyword used as name: " ++ name
     else return name
-
--- Currently not used, but could be useful in the future.
--- lString :: Parser String
--- lString = lexeme $ try $ do
---   c <- satisfy isAlpha
---   cs <- many possibleIdentifierChar
---   pure (c : cs)
 
 lKeyword :: String -> Parser ()
 lKeyword s = lexeme $ void $ try $ chunk s <* notFollowedBy possibleIdentifierChar
@@ -101,7 +97,7 @@ lColonCons = lexeme $ lSymbol ":" <* notFollowedBy (satisfy (== ':'))
 -- Types
 --
 -- Declaration types: bare type, @->@, or @<->@ with a single type (or tuple) on
--- each side. Parentheses around a single type are stripped; @()@ is not a type.
+-- each side. Parentheses around a single type are stripped
 
 pFunctionTypeExpr :: Parser FunctionTypeExpression
 pFunctionTypeExpr = do
@@ -129,20 +125,19 @@ pTypeAtomSimple :: Parser TypeExpr
 pTypeAtomSimple = do
   name <- lIdentifier
   t <- case name of
-    "Nat" -> pure (TPrim TNat)
     "Bit" -> pure (TPrim TBit)
     "Qubit" -> pure (TPrim TQubit)
     _ -> fail $ "unknown type: " ++ name
   choice
-    [ TVec t <$> brackets lInteger,
+    [ TVec t <$> brackets lDecimal,
       pure t
     ]
 
 -- ---------------------------------------------------------------------------
--- Left-expressions (shared by patterns, let/case binders, and expression atoms)
+-- Left-expressions
 --
--- Bracket lists [q0, q1] and cons x:xs desugar to the same AST.
--- Juxtaposition is always @PApply@ (function or constructor; TC decides).
+-- Bracket lists [q0, q1] and cons x:xs desugar to the same AST
+-- Juxtaposition is always @PApply@
 
 pLeftExpr :: Parser LeftExpr
 pLeftExpr = makeExprParser pLeftAtom [[InfixR (PCons <$ lColonCons)]]
@@ -151,7 +146,8 @@ pLeftAtom :: Parser LeftExpr
 pLeftAtom =
   choice
     [ pLeftList,
-      PLitUnresolved <$> try lInteger,
+      pBitLit,
+      pQinit,
       try pLeftApply,
       PName <$> lIdentifier,
       pLeftParens
@@ -168,6 +164,17 @@ pLeftList =
         pure PNil
       ]
 
+pBitLit :: Parser LeftExpr
+pBitLit = do
+  n <- try lDecimal
+  if n == 0 || n == 1
+    then pure (PBitLit n)
+    else fail "numbers are only allowed as the qinit size"
+
+pQinit :: Parser LeftExpr
+pQinit = PQinit <$> (lKeyword "qinit" *> try lDecimal)
+
+
 -- | Application / constructor args: list, literal, name, or parenthesized left-expr
 -- (not bare cons, so @f x : xs@ is @(f x) : xs@).
 pLeftApply :: Parser LeftExpr
@@ -181,7 +188,8 @@ pLeftAppArg :: Parser LeftExpr
 pLeftAppArg =
   choice
     [ pLeftList,
-      PLitUnresolved <$> try lInteger,
+      pBitLit,
+      pQinit,
       PName <$> lIdentifier,
       pLeftParens
     ]
