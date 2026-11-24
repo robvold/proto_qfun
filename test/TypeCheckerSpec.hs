@@ -29,11 +29,6 @@ tests =
             case typeCheck vec0NilProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
-        , testCase "negative vector size is rejected" $
-            case typeCheck negativeVecProgram of
-              Left (NegativeVectorSizeError n) | n < 0 -> pure ()
-              Left err -> assertFailure ("expected NegativeVectorSizeError, got: " ++ show err)
-              Right _ -> assertFailure "expected negative vector size error"
         , testCase "TVec list sugar wrong length is rejected" $
             case typeCheck vec3WrongLengthProgram of
               Left (InvalidPatternError msg) ->
@@ -277,22 +272,6 @@ vec3ListSugarProgram =
             [ FunClause
                 { clauseParams = listPattern [PName "q0", PName "q1", PName "q2"]
                 , clauseRhs = listExpr [PName "q0", PName "q1", PName "q2"]
-                }
-            ]
-        }
-    ]
-
--- bad :: Qubit[-1]
-negativeVecProgram :: Program
-negativeVecProgram =
-  Program
-    [ Decl
-        { declIdentifier = "bad"
-        , declType = TNonReversibleFunctionNoArg (TVec qubit (-1))
-        , declClauses =
-            [ FunClause
-                { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PName "q")
                 }
             ]
         }

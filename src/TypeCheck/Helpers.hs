@@ -82,9 +82,7 @@ elabPrimType TQubit = TypedAST.TQubit
 -- Map surface type expressions to TypedAST.
 elabType :: TypeExpr -> TC TypedAST.TypeExpr
 elabType (TPrim p) = pure (TypedAST.TPrim (elabPrimType p))
-elabType (TVec t n)
-  | n < 0 = throwTC (NegativeVectorSizeError n)
-  | otherwise = TypedAST.TVec <$> elabType t <*> pure n
+elabType (TVec t n) = TypedAST.TVec <$> elabType t <*> pure n
 elabType (TTuple ts) = TypedAST.TTuple <$> mapM elabType ts
 
 -- Map surface function types to TypedAST.

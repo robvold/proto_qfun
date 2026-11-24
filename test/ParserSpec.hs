@@ -22,6 +22,14 @@ tests =
         case parseProtoQfun "example_programs/entaglement.qf" source of
           Left err -> assertFailure err
           Right prog -> prog @?= entanglementExpected
+    , testCase "Qubit[-1] does not parse" $
+        case parseProtoQfun "neg-size.qf" "f :: Qubit[-1]\nf = qinit 1\n" of
+          Left _ -> pure ()
+          Right prog -> assertFailure ("expected parse error, got: " ++ show prog)
+    , testCase "qinit -1 does not parse" $
+        case parseProtoQfun "neg-qinit.qf" "f :: Qubit[1]\nf = qinit -1\n" of
+          Left _ -> pure ()
+          Right prog -> assertFailure ("expected parse error, got: " ++ show prog)
     ]
 
 bellPairMeasureExpected :: Program

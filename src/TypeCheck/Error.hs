@@ -29,7 +29,6 @@ data TypeError
   | ShouldBeReversibleError Identifier
   | ReversibleCardinalityError String String
   | ReservedNameError Identifier
-  | NegativeVectorSizeError Integer
   | InexhaustiveArms
   | OverlappingArms
   | NonEqualArmLengths [Int]
@@ -77,8 +76,6 @@ instance Show TypeError where
       ++ out
   show (ReservedNameError name) =
     "declaration name conflicts with builtin: " ++ name
-  show (NegativeVectorSizeError n) =
-    "vector size must be non-negative: " ++ show n
   show InexhaustiveArms =
     "patterns are not exhaustive"
   show OverlappingArms =

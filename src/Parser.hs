@@ -35,7 +35,7 @@ import Text.Megaparsec
     try,
   )
 import Text.Megaparsec.Char (spaceChar)
-import Text.Megaparsec.Char.Lexer (decimal, signed, skipLineComment, space)
+import Text.Megaparsec.Char.Lexer (decimal, skipLineComment, space)
 
 type Parser = Parsec Void String
 
@@ -49,9 +49,8 @@ spaceOrLineComment = space (void spaceChar) (skipLineComment "--") empty
 lexeme :: Parser a -> Parser a
 lexeme p = p <* horizontalSpace
 
-lInteger :: Parser Integer
-lInteger = lexeme $ signed horizontalSpace decimal
 
+-- Natural-number size in @qinit n@ and @Type[n]@.
 lDecimal :: Parser Integer
 lDecimal = lexeme decimal
 
@@ -130,7 +129,7 @@ pTypeAtomSimple = do
     "Qubit" -> pure (TPrim TQubit)
     _ -> fail $ "unknown type: " ++ name
   choice
-    [ TVec t <$> brackets lInteger,
+    [ TVec t <$> brackets lDecimal,
       pure t
     ]
 
@@ -167,7 +166,7 @@ pLeftList =
 
 pBitLit :: Parser LeftExpr
 pBitLit = do
-  n <- try lInteger
+  n <- try lDecimal
   if n == 0 || n == 1
     then pure (PBitLit n)
     else fail "numbers are only allowed as the qinit size"

@@ -216,7 +216,7 @@ resolveName name = do
 -- Synthesize the type of a left-expression (also build TypedAST).
 synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 synthLeftExpr (PQinit n) =
-  qinitResult n
+  pure (TVec (TPrim TQubit) n, TypedAST.PQinit n)
 synthLeftExpr (PApply name arg) =
   checkCallResult name (Just arg)
 synthLeftExpr (PName name) =
@@ -256,9 +256,8 @@ synthConsTail elemTy n rest = do
 -- Check a left-expression against an expected type.
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
 checkLeftExpr expected (PQinit n) = do
-  (actualType, qinitNode) <- qinitResult n
-  requireCompatible expected actualType
-  pure qinitNode
+  requireCompatible expected (TVec (TPrim TQubit) n)
+  pure $ TypedAST.PQinit n
 checkLeftExpr (TPrim TBit) (PBitLit 0) =
   pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
 checkLeftExpr (TPrim TBit) (PBitLit 1) =
@@ -338,11 +337,3 @@ checkCallResult name mArg = do
     appNode fun argNode = case Map.lookup fun builtins of
       Just (_, Just tag) -> TypedAST.PBuiltin tag argNode
       _ -> TypedAST.PAppFunction fun argNode
-
-
-qinitResult :: Integer -> TC (TypeExpr, TypedAST.LeftExpr)
-qinitResult n
-  | n < 0 =
-      throwTC (FunctionArgumentTypeError "qinit size must be non-negative")
-  | otherwise =
-      pure (TVec (TPrim TQubit) n, TypedAST.PQinit n)
