@@ -52,16 +52,15 @@ tests =
                     pure ()
                   other ->
                     assertFailure ("expected LitBit False, got: " ++ show other)
-        , testCase "qinit 2 elaborates arg as LitNat" $
+        , testCase "qinit 2 elaborates as PQinit" $
             case typeCheck qinit2Program of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right prog ->
                 case soleClauseRhs prog of
-                  TypedAST.ELeftExpr (TypedAST.PBuiltin TypedAST.BQinit (TypedAST.PDataType (TypedAST.LitNat nat)))
-                    | nat == Succ (Succ Zero) ->
-                        pure ()
+                  TypedAST.ELeftExpr (TypedAST.PQinit 2) ->
+                    pure ()
                   other ->
-                    assertFailure ("expected qinit (LitNat 2), got: " ++ show other)
+                    assertFailure ("expected qinit 2, got: " ++ show other)
         , testCase "qinit 2 is rejected at Qubit[3]" $
             case typeCheck qinit2WrongSizeProgram of
               Left (TypeMismatchError _ _) -> pure ()
@@ -85,19 +84,9 @@ tests =
         ]
     , testGroup
         "Declaration names"
-        [ testCase "decl named Zero is rejected" $
-            case typeCheck declNamedZeroProgram of
-              Left (ReservedNameError "Zero" ConstructorName) -> pure ()
-              Left err -> assertFailure ("expected ReservedNameError Zero, got: " ++ show err)
-              Right _ -> assertFailure "expected reserved constructor name error"
-        , testCase "decl named Succ is rejected" $
-            case typeCheck declNamedSuccProgram of
-              Left (ReservedNameError "Succ" ConstructorName) -> pure ()
-              Left err -> assertFailure ("expected ReservedNameError Succ, got: " ++ show err)
-              Right _ -> assertFailure "expected reserved constructor name error"
-        , testCase "decl named Z is rejected" $
+        [ testCase "decl named Z is rejected" $
             case typeCheck declNamedZProgram of
-              Left (ReservedNameError "Z" BuiltinName) -> pure ()
+              Left (ReservedNameError "Z") -> pure ()
               Left err -> assertFailure ("expected ReservedNameError Z, got: " ++ show err)
               Right _ -> assertFailure "expected reserved builtin name error"
         , testCase "duplicate declaration is rejected" $
@@ -260,8 +249,8 @@ notFunction = Decl
                 { clauseParams = PLeftExpr (PName "b")
                 , clauseRhs =
                     ECase (ELeftExpr (PName "b"))
-                      [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 1))
-                      , (PLitUnresolved 1, ELeftExpr (PLitUnresolved 0))
+                      [ (PBitLit 0, ELeftExpr (PBitLit 1))
+                      , (PBitLit 1, ELeftExpr (PBitLit 0))
                       ]
                 }
             ]
@@ -354,7 +343,7 @@ bitLit0Program =
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PBitLit 0)
                 }
             ]
         }
@@ -371,7 +360,7 @@ qinit2Program =
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PApply "qinit" (PLitUnresolved 2))
+                , clauseRhs = ELeftExpr (PQinit 2)
                 }
             ]
         }
@@ -388,7 +377,7 @@ qinit2WrongSizeProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PApply "qinit" (PLitUnresolved 2))
+                , clauseRhs = ELeftExpr (PQinit 2)
                 }
             ]
         }
@@ -422,41 +411,7 @@ emptyCaseProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ECase (ELeftExpr (PLitUnresolved 0)) []
-                }
-            ]
-        }
-    ]
-
--- Zero :: Bit
--- Zero = 0
-declNamedZeroProgram :: Program
-declNamedZeroProgram =
-  Program
-    [ Decl
-        { declIdentifier = "Zero"
-        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
-        , declClauses =
-            [ FunClause
-                { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
-                }
-            ]
-        }
-    ]
-
--- Succ :: Bit
--- Succ = 0
-declNamedSuccProgram :: Program
-declNamedSuccProgram =
-  Program
-    [ Decl
-        { declIdentifier = "Succ"
-        , declType = TNonReversibleFunctionNoArg (TPrim TBit)
-        , declClauses =
-            [ FunClause
-                { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                , clauseRhs = ECase (ELeftExpr (PBitLit 0)) []
                 }
             ]
         }
@@ -473,7 +428,7 @@ declNamedZProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PBitLit 0)
                 }
             ]
         }
@@ -491,7 +446,7 @@ duplicateDeclProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PBitLit 0)
                 }
             ]
         }
@@ -501,7 +456,7 @@ duplicateDeclProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PNoArg
-                , clauseRhs = ELeftExpr (PLitUnresolved 1)
+                , clauseRhs = ELeftExpr (PBitLit 1)
                 }
             ]
         }
@@ -535,7 +490,7 @@ unusedQubitProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                , clauseRhs = ELeftExpr (PBitLit 0)
                 }
             ]
         }
@@ -576,10 +531,10 @@ reversibleCallsMeasureProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PApply "meas" (PName "q")))
-                      [ (PLitUnresolved 0, ELeftExpr (PApply "qinit" (PLitUnresolved 1)))
-                      , ( PLitUnresolved 1
+                      [ (PBitLit 0, ELeftExpr (PQinit 1))
+                      , ( PBitLit 1
                         , ELet
-                            [(listLeftExpr [PName "r"], ELeftExpr (PApply "qinit" (PLitUnresolved 1)))]
+                            [(listLeftExpr [PName "r"], ELeftExpr (PQinit 1))]
                             (listExpr [PApply "X" (PName "r")])
                         )
                       ]
@@ -718,7 +673,7 @@ bit2ReversibleBadProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = listPattern [PName "b0", PName "b1"]
-                , clauseRhs = listExpr [PName "b0", PName "b1", PLitUnresolved 0]
+                , clauseRhs = listExpr [PName "b0", PName "b1", PBitLit 0]
                 }
             ]
         }
@@ -740,11 +695,11 @@ bit4FlipFirstProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PName "xs"))
-                      [ ( PCons (PLitUnresolved 0) (PName "bs")
-                        , ELeftExpr (PCons (PLitUnresolved 1) (PName "bs"))
+                      [ ( PCons (PBitLit 0) (PName "bs")
+                        , ELeftExpr (PCons (PBitLit 1) (PName "bs"))
                         )
-                      , ( PCons (PLitUnresolved 1) (PName "bs")
-                        , ELeftExpr (PCons (PLitUnresolved 0) (PName "bs"))
+                      , ( PCons (PBitLit 1) (PName "bs")
+                        , ELeftExpr (PCons (PBitLit 0) (PName "bs"))
                         )
                       ]
                 }
@@ -770,8 +725,8 @@ sameBitCaseProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PName "b"))
-                      [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 0))
-                      , (PLitUnresolved 1, ELeftExpr (PLitUnresolved 0))
+                      [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                      , (PBitLit 1, ELeftExpr (PBitLit 0))
                       ]
                 }
             ]
@@ -790,14 +745,14 @@ letNotOverlapsZeroProgram =
         , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 0)
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                { clauseParams = PLeftExpr (PBitLit 0)
+                , clauseRhs = ELeftExpr (PBitLit 0)
                 }
             , FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 1)
+                { clauseParams = PLeftExpr (PBitLit 1)
                 , clauseRhs =
                     ELet
-                      [(PName "x", ELeftExpr (PApply "not" (PLitUnresolved 1)))]
+                      [(PName "x", ELeftExpr (PApply "not" (PBitLit 1)))]
                       (ELeftExpr (PName "x"))
                 }
             ]
@@ -817,12 +772,12 @@ notOverlapsZeroProgram =
         , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 0)
-                , clauseRhs = ELeftExpr (PApply "not" (PLitUnresolved 1))
+                { clauseParams = PLeftExpr (PBitLit 0)
+                , clauseRhs = ELeftExpr (PApply "not" (PBitLit 1))
                 }
             , FunClause
-                { clauseParams = PLeftExpr (PLitUnresolved 1)
-                , clauseRhs = ELeftExpr (PLitUnresolved 0)
+                { clauseParams = PLeftExpr (PBitLit 1)
+                , clauseRhs = ELeftExpr (PBitLit 0)
                 }
             ]
         }
@@ -880,10 +835,10 @@ letNotCaseOverlapsZeroProgram =
                 { clauseParams = PLeftExpr (PName "b")
                 , clauseRhs =
                     ELet
-                      [ (PName "x", ELeftExpr (PApply "not" (PLitUnresolved 1))) ]
+                      [ (PName "x", ELeftExpr (PApply "not" (PBitLit 1))) ]
                       (ECase (ELeftExpr (PName "b"))
-                        [ (PLitUnresolved 0, ELeftExpr (PName "x"))
-                        , (PLitUnresolved 1, ELeftExpr (PName "x"))
+                        [ (PBitLit 0, ELeftExpr (PName "x"))
+                        , (PBitLit 1, ELeftExpr (PName "x"))
                         ]
                       )
                 }
@@ -891,7 +846,7 @@ letNotCaseOverlapsZeroProgram =
         }
     ]
 
--- f :: Nat <-> Nat
+-- f :: Bit <-> Bit
 -- f b = let y = case b of
 --                 0 -> 0
 --                 1 -> 0
@@ -901,7 +856,7 @@ letCaseOverlapsZeroProgram =
   Program
     [ Decl
         { declIdentifier = "f"
-        , declType = TReversibleFunction (TPrim TNat) (TPrim TNat)
+        , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "b")
@@ -909,8 +864,8 @@ letCaseOverlapsZeroProgram =
                     ELet
                       [ ( PName "y"
                         , ECase (ELeftExpr (PName "b"))
-                            [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 0))
-                            , (PLitUnresolved 1, ELeftExpr (PLitUnresolved 0))
+                            [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                            , (PBitLit 1, ELeftExpr (PBitLit 0))
                             ]
                         )
                       ]
@@ -933,8 +888,8 @@ caseZeroAgainstOneDecl =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "b")
                 , clauseRhs = ECase (ELeftExpr (PName "b")) 
-                    [ (PLitUnresolved 0, ELeftExpr (PLitUnresolved 0))
-                    , (PLitUnresolved 1, ELeftExpr (PName "b"))
+                    [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                    , (PBitLit 1, ELeftExpr (PName "b"))
                     ]
                 }
             ]
@@ -959,8 +914,8 @@ caseNotFixedWireProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PName "c"))
-                      [ (PLitUnresolved 0, ELeftExpr (PTuple [PApply "not" (PName "b"), PLitUnresolved 1]))
-                      , (PLitUnresolved 1, ELeftExpr (PTuple [PName "b", PLitUnresolved 0]))
+                      [ (PBitLit 0, ELeftExpr (PTuple [PApply "not" (PName "b"), PBitLit 1]))
+                      , (PBitLit 1, ELeftExpr (PTuple [PName "b", PBitLit 0]))
                       ]
                 }
             ]
@@ -987,10 +942,10 @@ bit2CnotKeepXProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PName "bs"))
-                      [ (listLeftExpr [PLitUnresolved 0, PLitUnresolved 0], out 0 0)
-                      , (listLeftExpr [PLitUnresolved 0, PLitUnresolved 1], out 0 1)
-                      , (listLeftExpr [PLitUnresolved 1, PLitUnresolved 0], out 1 1)
-                      , (listLeftExpr [PLitUnresolved 1, PLitUnresolved 1], out 1 0)
+                      [ (listLeftExpr [PBitLit 0, PBitLit 0], out 0 0)
+                      , (listLeftExpr [PBitLit 0, PBitLit 1], out 0 1)
+                      , (listLeftExpr [PBitLit 1, PBitLit 0], out 1 1)
+                      , (listLeftExpr [PBitLit 1, PBitLit 1], out 1 0)
                       ]
                 }
             ]
@@ -998,7 +953,7 @@ bit2CnotKeepXProgram =
     ]
   where
     bit = TPrim TBit
-    out a b = ELeftExpr (PTuple [PLitUnresolved a, PLitUnresolved b, PName "x"])
+    out a b = ELeftExpr (PTuple [PBitLit a, PBitLit b, PName "x"])
 
 -- f :: (Bit[2], Bit) <-> (Bit, Bit, Bit)
 -- f (bs, x) = case bs of
@@ -1018,10 +973,10 @@ bit2KeepXProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PName "bs"))
-                      [ (listLeftExpr [PLitUnresolved 0, PLitUnresolved 1], out 0 0)
-                      , (listLeftExpr [PLitUnresolved 0, PLitUnresolved 1], out 0 1)
-                      , (listLeftExpr [PLitUnresolved 1, PLitUnresolved 0], out 1 1)
-                      , (listLeftExpr [PLitUnresolved 1, PLitUnresolved 0], out 1 0)
+                      [ (listLeftExpr [PBitLit 0, PBitLit 1], out 0 0)
+                      , (listLeftExpr [PBitLit 0, PBitLit 1], out 0 1)
+                      , (listLeftExpr [PBitLit 1, PBitLit 0], out 1 1)
+                      , (listLeftExpr [PBitLit 1, PBitLit 0], out 1 0)
                       ]
                 }
             ]
@@ -1029,7 +984,7 @@ bit2KeepXProgram =
     ]
   where
     bit = TPrim TBit
-    out a b = ELeftExpr (PTuple [PLitUnresolved a, PLitUnresolved b, PName "x"])
+    out a b = ELeftExpr (PTuple [PBitLit a, PBitLit b, PName "x"])
 
 -- f :: (Bit, Bit) <-> (Bit, Bit)
 -- f (b, c) = case c of
@@ -1049,8 +1004,8 @@ caseConditionalSwapProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PName "c"))
-                      [ (PLitUnresolved 0, ELeftExpr (PTuple [PApply "not" (PName "b"), PLitUnresolved 1]))
-                      , (PLitUnresolved 1, ELeftExpr (PTuple [PLitUnresolved 0, PName "b"]))
+                      [ (PBitLit 0, ELeftExpr (PTuple [PApply "not" (PName "b"), PBitLit 1]))
+                      , (PBitLit 1, ELeftExpr (PTuple [PBitLit 0, PName "b"]))
                       ]
                 }
             ]
@@ -1076,8 +1031,8 @@ sameNameOverlapProgram =
                 { clauseParams = PLeftExpr (PTuple [PName "b", PName "c"])
                 , clauseRhs =
                     ECase (ELeftExpr (PName "c"))
-                      [ (PLitUnresolved 0, ELeftExpr (PTuple [PLitUnresolved 0, PName "b"]))
-                      , (PLitUnresolved 1, ELeftExpr (PTuple [PLitUnresolved 0, PApply "not" (PName "b")]))
+                      [ (PBitLit 0, ELeftExpr (PTuple [PBitLit 0, PName "b"]))
+                      , (PBitLit 1, ELeftExpr (PTuple [PBitLit 0, PApply "not" (PName "b")]))
                       ]
                 }
             ]
@@ -1108,8 +1063,8 @@ bitCnotProgram =
                     ELet
                       [ ( PName "b'"
                         , ECase (ELeftExpr (PName "c"))
-                            [ (PLitUnresolved 0, ELeftExpr (PName "b"))
-                            , (PLitUnresolved 1, ELeftExpr (PApply "not" (PName "b")))
+                            [ (PBitLit 0, ELeftExpr (PName "b"))
+                            , (PBitLit 1, ELeftExpr (PApply "not" (PName "b")))
                             ]
                         )
                       ]
@@ -1132,12 +1087,12 @@ bit4MultiClauseProgram =
         , declType = TReversibleFunction (TVec (TPrim TBit) 4) (TVec (TPrim TBit) 4)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PCons (PLitUnresolved 0) (PName "qs"))
-                , clauseRhs = ELeftExpr (PCons (PLitUnresolved 1) (PName "qs"))
+                { clauseParams = PLeftExpr (PCons (PBitLit 0) (PName "qs"))
+                , clauseRhs = ELeftExpr (PCons (PBitLit 1) (PName "qs"))
                 }
             , FunClause
-                { clauseParams = PLeftExpr (PCons (PLitUnresolved 1) (PName "qs"))
-                , clauseRhs = ELeftExpr (PCons (PLitUnresolved 0) (PName "qs"))
+                { clauseParams = PLeftExpr (PCons (PBitLit 1) (PName "qs"))
+                , clauseRhs = ELeftExpr (PCons (PBitLit 0) (PName "qs"))
                 }
             ]
         }
@@ -1161,14 +1116,14 @@ asymmetricBitCaseProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PTuple [PName "b0", PName "b1"]))
-                      [ ( PTuple [PLitUnresolved 0, PLitUnresolved 0]
-                        , ELeftExpr (PTuple [PLitUnresolved 0, PLitUnresolved 0])
+                      [ ( PTuple [PBitLit 0, PBitLit 0]
+                        , ELeftExpr (PTuple [PBitLit 0, PBitLit 0])
                         )
-                      , ( PTuple [PLitUnresolved 0, PLitUnresolved 1]
-                        , ELeftExpr (PTuple [PLitUnresolved 0, PLitUnresolved 1])
+                      , ( PTuple [PBitLit 0, PBitLit 1]
+                        , ELeftExpr (PTuple [PBitLit 0, PBitLit 1])
                         )
-                      , ( PTuple [PLitUnresolved 1, PName "q"]
-                        , ELeftExpr (PTuple [PLitUnresolved 1, PName "q"])
+                      , ( PTuple [PBitLit 1, PName "q"]
+                        , ELeftExpr (PTuple [PBitLit 1, PName "q"])
                         )
                       ]
                 }

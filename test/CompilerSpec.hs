@@ -169,7 +169,7 @@ caseTestingProgram =
                     T.ELeftExpr
                       ( T.PAppFunction
                           "testProg"
-                          (T.PBuiltin T.BQinit (T.PDataType (T.LitNat three)))
+                          (T.PQinit 3)
                       )
                 }
             ]
@@ -245,7 +245,6 @@ caseTestingProgram =
     bitTy = T.TPrim T.TBit
     qubit = T.TPrim T.TQubit
     bit b = T.PDataType (T.LitBit (Types.Bit b))
-    three = Types.Succ (Types.Succ (Types.Succ Types.Zero))
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
 
@@ -282,7 +281,7 @@ conditionalSwapProgram =
                 , T.clauseRhs =
                     T.ELetExpr
                       ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
-                      , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat three)))
+                      , T.ELeftExpr (T.PQinit 3)
                       )
                       ( T.ELetExpr
                           ( T.PLeftExpr (T.PVar "q1'")
@@ -327,7 +326,6 @@ conditionalSwapProgram =
   where
     bitTy = T.TPrim T.TBit
     bit b = T.PDataType (T.LitBit (Types.Bit b))
-    three = Types.Succ (Types.Succ (Types.Succ Types.Zero))
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
 
@@ -363,7 +361,7 @@ cnotProgram =
                 , T.clauseRhs =
                     T.ELetExpr
                       ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
-                      , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat two)))
+                      , T.ELeftExpr (T.PQinit 2)
                       )
                       ( T.ELetExpr
                           ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
@@ -385,7 +383,6 @@ cnotProgram =
   where
     bitTy = T.TPrim T.TBit
     bit b = T.PDataType (T.LitBit (Types.Bit b))
-    two = Types.Succ (Types.Succ Types.Zero)
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
 
@@ -417,7 +414,7 @@ flippedCnotProgram =
                 , T.clauseRhs =
                     T.ELetExpr
                       ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
-                      , T.ELeftExpr (T.PBuiltin T.BQinit (T.PDataType (T.LitNat two)))
+                      , T.ELeftExpr (T.PQinit 2)
                       )
                       ( T.ELetExpr
                           ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
@@ -439,6 +436,5 @@ flippedCnotProgram =
   where
     bitTy = T.TPrim T.TBit
     bit b = T.PDataType (T.LitBit (Types.Bit b))
-    two = Types.Succ (Types.Succ Types.Zero)
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
