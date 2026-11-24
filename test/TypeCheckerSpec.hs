@@ -7,10 +7,10 @@ import System.Directory (listDirectory)
 import System.FilePath ((</>), takeExtension)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
-import TypeCheck.Error (ReservedNameKind (..), TypeError (..))
+import TypeCheck.Error (TypeError (..))
 import TypeChecker (typeCheck)
 import qualified TypedAST as TypedAST
-import Types (Bit (..), Nat (..))
+import Types (Bit (..))
 
 main :: IO ()
 main = defaultMain tests

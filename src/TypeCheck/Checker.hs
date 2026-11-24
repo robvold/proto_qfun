@@ -4,7 +4,7 @@ module TypeCheck.Checker (
 
 import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (isBuiltinName, requireCompatible, elabFunType, elabType, nestLets)
+import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType, elabType, nestLets)
 import TypeCheck.CaseChecker (checkPatternCoverage)
 import TypeCheck.Error (FunctionArity (..), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)

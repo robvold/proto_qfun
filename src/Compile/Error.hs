@@ -1,17 +1,9 @@
 module Compile.Error (
   CompileError (..),
-  ValueKind (..),
 ) where
 
 import TypedAST (Identifier)
 
--- | Kind of a lowering value (not a source type).
-data ValueKind
-  = KindWires
-  | KindBits
-  | KindNat
-  | KindTuple
-  deriving (Eq)
 
 data CompileError
   = MissingMainError
