@@ -11,11 +11,6 @@ data FunctionArity
   = NoArguments
   | OneArgument
 
-data ReservedNameKind
-  = ConstructorName
-  | BuiltinName
-  deriving (Eq, Show)
-
 data TypeError 
   = FunctionArgumentTypeError String 
   | MultipleVariableUseError Identifier
@@ -34,7 +29,7 @@ data TypeError
   | ReversibleCallError Identifier
   | ShouldBeReversibleError Identifier
   | ReversibleCardinalityError String String
-  | ReservedNameError Identifier ReservedNameKind
+  | ReservedNameError Identifier
   | NegativeVectorSizeError Integer
   | InexhaustiveArms
   | OverlappingArms
@@ -81,8 +76,6 @@ instance Show TypeError where
       ++ inp
       ++ " vs "
       ++ out
-  show (ReservedNameError name ConstructorName) =
-    "declaration name conflicts with constructor: " ++ name
   show (ReservedNameError name BuiltinName) =
     "declaration name conflicts with builtin: " ++ name
   show (NegativeVectorSizeError n) =

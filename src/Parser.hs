@@ -53,7 +53,7 @@ lInteger :: Parser Integer
 lInteger = lexeme $ signed horizontalSpace decimal
 
 lDecimal :: Parser Integer
-lDecimal = lexeme $ signed horizontalSpace decimal
+lDecimal = lexeme decimal
 
 keywords :: [String]
 keywords =

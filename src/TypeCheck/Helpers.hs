@@ -42,29 +42,13 @@ builtins = Map.fromList
   where
     qubit = TPrim TQubit
 
--- | Names that are nullary *data* at a fixed type.
-nullaryData :: Map.Map Identifier (TypedAST.DataType, TypeExpr)
-nullaryData = Map.fromList
-  [ ("Zero", (TypedAST.LitNat Zero, TPrim TNat))
-  ]
-
--- Unary Peano constructor (surface name Succ).
-unaryConstructorNames :: [Identifier]
-unaryConstructorNames = ["Succ"]
-
-isConstructorName :: Identifier -> Bool
-isConstructorName name =
-  Map.member name nullaryData || name `elem` unaryConstructorNames
 
 isBuiltinName :: Identifier -> Bool
-isBuiltinName name =
-  Map.member name builtins
+isBuiltinName name = name == "qinit" || Map.member name builtins
 
 -- Reject user declarations that collide with constructors or builtins.
 validateDeclIdentifier :: Identifier -> TC ()
 validateDeclIdentifier name
-  | isConstructorName name =
-      throwTC (ReservedNameError name ConstructorName)
   | isBuiltinName name =
       throwTC (ReservedNameError name BuiltinName)
   | otherwise =
@@ -84,12 +68,6 @@ insertDecl declMap decl = do
     Nothing ->
       pure (Map.insert name (declType decl) declMap)
 
-
-succNat :: TypedAST.LeftExpr -> TC TypedAST.LeftExpr
-succNat (TypedAST.PDataType (TypedAST.LitNat nat)) =
-  pure (TypedAST.PDataType (TypedAST.LitNat (Succ nat)))
-succNat _ =
-  throwTC (FunctionArgumentTypeError "Peano successor must be a closed Nat (fold to LitNat)")
 
 -- Types must match exactly, including vector length.
 requireCompatible :: TypeExpr -> TypeExpr -> TC ()
@@ -125,8 +103,6 @@ elabFunType (TReversibleFunction i o) = do
   i' <- elabType i
   o' <- elabType o
   pure (TypedAST.TReversibleFunction i' o')
-
-
 
 nestLets :: [(TypedAST.Pattern, TypedAST.Expr)] -> TypedAST.Expr -> TypedAST.Expr
 nestLets [] body = body
