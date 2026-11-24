@@ -46,7 +46,7 @@ bellPairMeasureExpected =
                 , clauseRhs =
                     ELet
                       [ ( PCons (PName "q0") (PCons (PName "q1") PNil)
-                        , ELeftExpr (PApply "qinit" (PLitUnresolved 2))
+                        , ELeftExpr (PQinit 2)
                         )
                       , ( PName "q0'"
                         , ELeftExpr (PApply "H" (PName "q0"))
@@ -74,7 +74,7 @@ entanglementExpected =
                     ELeftExpr
                       ( PApply
                           "createGHZ"
-                          (PApply "qinit" (PLitUnresolved 2))
+                          (PQinit 2)
                       )
                 }
             ]
