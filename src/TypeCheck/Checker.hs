@@ -256,9 +256,9 @@ synthConsTail elemTy n rest = do
 -- Check a left-expression against an expected type.
 checkLeftExpr :: TypeExpr -> LeftExpr -> TC TypedAST.LeftExpr
 checkLeftExpr expected (PQinit n) = do
-  (actual, qinit') <- qinitResult n
-  requireCompatible expected actual
-  pure qinit'
+  (actualType, qinitNode) <- qinitResult n
+  requireCompatible expected actualType
+  pure qinitNode
 checkLeftExpr (TPrim TBit) (PBitLit 0) =
   pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
 checkLeftExpr (TPrim TBit) (PBitLit 1) =
