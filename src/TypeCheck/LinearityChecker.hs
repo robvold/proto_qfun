@@ -18,30 +18,30 @@ checkLinearity (T.Program decls) =
 
 checkDeclLin :: T.Decl -> TC ()
 checkDeclLin decl = do
-  let rev = isReversible (T.declType decl)
-  modify $ \s -> s {inReversibleContext = rev}
+  let name = T.declIdentifier decl
+  let isRev = isReversible (T.declType decl)
+  modify $ \s -> s {inReversibleContext = isRev}
   checkReversibleCardinality (T.declType decl) -- Only checks for reversible functions.
-  mapM_ checkClauseLin (T.declClauses decl) -- Checks linear use of variables in all types of functions
-  -- Checks that at least one non-reversible function is used in a non-reversible context.
-  unless rev $
-    case T.declType decl of
-      T.TNonReversibleFunctionNoArg _ ->
-        pure ()
-      _ -> do
-        used <- gets usedNonReversible
-        unless used $
-          throwTC (ShouldBeReversibleError (T.declIdentifier decl))
+  mapM_ (checkClauseLin name) (T.declClauses decl) -- Checks linear use of variables in all types of functions
   where
     isReversible (T.TReversibleFunction _ _) = True
     isReversible _ = False
 
 
-checkClauseLin :: T.FunClause -> TC ()
-checkClauseLin clause = do
+checkClauseLin :: T.Identifier -> T.FunClause -> TC ()
+checkClauseLin name clause = do
   resetLiveState
+  modify $ \s -> s {usedNonReversible = False}
   bindPattern (T.clauseParams clause)
   checkExpr (T.clauseRhs clause)
   assertNoUnused -- Checks that all live variables are used.
+    -- Checks that at least one non-reversible function is used in a non-reversible context.
+  isRev <- gets inReversibleContext
+  usedNonReversible <- gets usedNonReversible
+  when (not isRev && not usedNonReversible) $
+      throwTC (ShouldBeReversibleError name)
+  
+  
 
 resetLiveState :: TC ()
 resetLiveState =
@@ -86,10 +86,10 @@ isNonReversibleFunction :: T.Identifier -> TC Bool
 isNonReversibleFunction "qinit" = pure True
 isNonReversibleFunction name = do
   decls <- gets declerations
-  pure $ case Map.lookup name decls `orElse` fmap fst (Map.lookup name builtins) of
-    Just (TReversibleFunction _ _) -> False
-    Just _ -> True
-    Nothing -> False
+  case Map.lookup name decls `orElse` fmap fst (Map.lookup name builtins) of
+    Just (TReversibleFunction _ _) -> pure False
+    Just _ -> pure True
+    Nothing -> throwTC (UnknownFunctionError name)
   where
     orElse (Just x) _ = Just x
     orElse Nothing y = y
