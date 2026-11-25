@@ -156,6 +156,10 @@ tests =
             case typeCheck nestedBitCaseProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
+        , testCase "let around inner case leaves outer variable live until body" $
+            case typeCheck letAroundInnerCaseOuterVarProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
         ]
     , testGroup
         "Coverage"
@@ -757,6 +761,57 @@ nestedBitCaseProgram =
             ]
         }
     ]  
+
+-- f :: (Qubit, Bit, Bit) <-> (Qubit, Bit, Bit)
+-- f (q, b, c) =
+--   case b of
+--     0 -> let p = case c of 0 -> 0; 1 -> 1 in (q, 0, p)
+--     1 -> let p = case c of 0 -> 0; 1 -> 1 in (q, 1, p)
+letAroundInnerCaseOuterVarProgram :: Program
+letAroundInnerCaseOuterVarProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType =
+            TReversibleFunction
+              (TTuple [qubit, TPrim TBit, TPrim TBit])
+              (TTuple [qubit, TPrim TBit, TPrim TBit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "q", PName "b", PName "c"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ ( PBitLit 0
+                        , ELet
+                            [ ( PName "p"
+                              , ECase
+                                  (ELeftExpr (PName "c"))
+                                  [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                                  , (PBitLit 1, ELeftExpr (PBitLit 1))
+                                  ]
+                              )
+                            ]
+                            (ELeftExpr (PTuple [PName "q", PBitLit 0, PName "p"]))
+                        )
+                      , ( PBitLit 1
+                        , ELet
+                            [ ( PName "p"
+                              , ECase
+                                  (ELeftExpr (PName "c"))
+                                  [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                                  , (PBitLit 1, ELeftExpr (PBitLit 1))
+                                  ]
+                              )
+                            ]
+                            (ELeftExpr (PTuple [PName "q", PBitLit 1, PName "p"]))
+                        )
+                      ]
+                }
+            ]
+        }
+    ]
+
 
 -- flipFirst :: Bit[4] <-> Bit[4]
 -- flipFirst xs = case xs of
