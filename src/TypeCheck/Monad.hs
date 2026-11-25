@@ -13,12 +13,13 @@ import TypeCheck.Error (TypeError)
 
 data TCState = TCState {
     declerations :: Map.Map Identifier FunctionTypeExpression,
-    variables :: Map.Map Identifier TypeExpr, -- variables, with types
-    liveVar :: [Identifier], -- live variables
-    killedVar :: [Identifier], -- killed variables
+    variables :: Map.Map Identifier TypeExpr,
+    liveVar :: [Identifier], 
+    killedVar :: [Identifier], 
+    bitCount :: Int,
     inReversibleContext :: Bool, -- True while checking a <-> function body
     usedNonReversible :: Bool, -- True if a -> body called a non-reversible function
-    definedClauses :: Map.Map Identifier [TypedAST.FunClause] -- typed clauses of decls checked so far
+    definedClauses :: Map.Map Identifier [TypedAST.FunClause] -- Used to check for case coverage
 }
 
 
@@ -30,6 +31,7 @@ runTC m = evalStateT m (TCState {
     variables = mempty,
     liveVar = [],
     killedVar = [],
+    bitCount = 0,
     inReversibleContext = False,
     usedNonReversible = False,
     definedClauses = mempty

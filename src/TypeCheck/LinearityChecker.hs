@@ -117,7 +117,7 @@ bindLeft (T.PVar name) = addLive name
 bindLeft (T.PCons h t) = bindLeft h >> bindLeft t
 bindLeft T.PNil = pure ()
 bindLeft (T.PTuple es) = mapM_ bindLeft es
-bindLeft (T.PDataType _) = pure ()
+bindLeft (T.PDataType (T.LitBit _)) = modify (\s -> s { bitCount = bitCount s + 1 })
 bindLeft (T.PAppFunction name _) =
   throwTC (FunctionApplicationInPatternError name)
 bindLeft (T.PBuiltin b _) =
@@ -167,7 +167,7 @@ checkLeft (T.PVar name) = useVar name
 checkLeft (T.PCons h t) = checkLeft h >> checkLeft t
 checkLeft T.PNil = pure ()
 checkLeft (T.PTuple es) = mapM_ checkLeft es
-checkLeft (T.PDataType _) = pure ()
+checkLeft (T.PDataType (T.LitBit _)) = modify (\s -> s { bitCount = bitCount s - 1 })
 checkLeft (T.PAppFunction name arg) = do
   checkCall name
   checkLeft arg
