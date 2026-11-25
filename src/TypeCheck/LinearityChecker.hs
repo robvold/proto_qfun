@@ -45,7 +45,7 @@ checkClauseLin name clause = do
 
 resetLiveState :: TC ()
 resetLiveState =
-  modify (\s -> s { liveVar = [], killedVar = [] })
+  modify (\s -> s { liveVar = [], killedVar = [], bitCount = 0 })
 
 addLive :: T.Identifier -> TC ()
 addLive name = do
@@ -78,6 +78,9 @@ useVar name = do
 assertNoUnused :: TC ()
 assertNoUnused = do
   lives <- gets liveVar
+  bitCount <- gets bitCount
+  when (bitCount /= 0) $
+    throwTC (UnusedLinearBitsError bitCount)
   unless (null lives) $
     throwTC (UnusedLinearVariablesError lives)
 
@@ -142,7 +145,8 @@ checkExpr (T.ECase scrut arms) = do -- TODO: Extra check this code.
   checkExpr scrut
   liveAfter <- gets liveVar
   killedAfter <- gets killedVar
-  mapM_ (checkCaseArm liveAfter killedAfter) arms
+  bitCountAfter <- gets bitCount
+  mapM_ (checkCaseArm liveAfter killedAfter bitCountAfter) arms
   -- Each arm consumed every var that was live after the scrutinee.
   modify $ \s ->
     s
@@ -155,9 +159,9 @@ checkLetBinding (pat, rhs) = do
   checkExpr rhs
   bindPattern pat
 
-checkCaseArm :: [T.Identifier] -> [T.Identifier] -> (T.LeftExpr, T.Expr) -> TC ()
-checkCaseArm liveAfter killedAfter (pat, body) = do
-  modify $ \s -> s { liveVar = liveAfter, killedVar = killedAfter }
+checkCaseArm :: [T.Identifier] -> [T.Identifier] -> Int -> (T.LeftExpr, T.Expr) -> TC ()
+checkCaseArm liveAfter killedAfter bitCountAfter (pat, body) = do
+  modify $ \s -> s { liveVar = liveAfter, killedVar = killedAfter, bitCount = bitCountAfter }
   bindLeft pat
   checkExpr body
   assertNoUnused
