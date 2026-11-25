@@ -68,7 +68,7 @@ instance Show TypeError where
   show (ReversibleCallError name) =
     "reversible function cannot call non-reversible function: " ++ name
   show (ShouldBeReversibleError name) =
-    "function " ++ name ++ " only uses reversible operations; declare it with <-> instead of ->"
+    "function " ++ name ++ " only uses reversible operations and is therfore a reversible function, declare it with <-> instead"
   show (ReversibleCardinalityError inp out) =
     "reversible function input/output must span the same space size: "
       ++ inp
