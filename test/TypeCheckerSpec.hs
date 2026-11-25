@@ -98,10 +98,10 @@ tests =
               Left (MultipleVariableUseError "q") -> pure ()
               Left err -> assertFailure ("expected VariableUsedTwice q, got: " ++ show err)
               Right _ -> assertFailure "expected variable used twice error"
-        , testCase "reversible body cannot call measure" $
-            case typeCheck reversibleCallsMeasureProgram of
-              Left (ReversibleCallError "aux") -> pure ()
-              Left err -> assertFailure ("expected ReversibleCallError aux, got: " ++ show err)
+        , testCase "reversible body cannot call qinit" $
+            case typeCheck reversibleCallsQinitProgram of
+              Left (ReversibleCallError "qinit") -> pure ()
+              Left err -> assertFailure ("expected ReversibleCallError qinit, got: " ++ show err)
               Right _ -> assertFailure "expected reversible call error"
         , testCase "non-reversible body may call qinit" $
             case typeCheck qinit2Program of
@@ -139,15 +139,11 @@ tests =
               Left (MultipleVariableUseError _) -> pure ()
               Left err -> assertFailure ("expected MultipleVariableUseError, got: " ++ show err)
               Right _ -> assertFailure "expected MultipleVariableUseError, got success"
-        , testCase "Bit literal 0 elaborates to LitBit" $ -- TODO: Rename test
+        , testCase "const0 = 0 fails linearity check" $
             case typeCheck bitLit0Program of
-              Left err -> assertFailure ("expected success, got: " ++ show err)
-              Right prog ->
-                case soleClauseRhs prog of
-                  TypedAST.ELeftExpr (TypedAST.PDataType (TypedAST.LitBit (Bit False))) ->
-                    pure ()
-                  other ->
-                    assertFailure ("expected LitBit False, got: " ++ show other)
+              Left (UnusedLinearBitsError (-1)) -> pure ()
+              Left err -> assertFailure ("expected UnusedLinearBitsError -1, got: " ++ show err)
+              Right _ -> assertFailure "expected UnusedLinearBitsError 1"
         , testCase "let p = case c of 0 -> 0; 1 -> 1 in (0, p) leaves the outer bit owed" $
             case typeCheck letAroundInnerCaseProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
@@ -214,7 +210,7 @@ tests =
             case typeCheck bit2CnotKeepXProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
-        , testCase "case on Bit[2] keeping x typechecks" $
+        , testCase "non bijection keeping x does not typecheck" $
             case typeCheck bit2KeepXProgram of
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
@@ -227,9 +223,8 @@ tests =
         , testCase "let b' = case c of 0 -> b; 1 -> not b in (c, b') does not typecheck" $ -- Maybe change position of this test to lineariy instead
             case typeCheck bitCnotProgram of
               Left (MultipleVariableUseError "c") -> pure ()
-              Left (UnusedLinearBitsError 1) -> pure ()
-              Left err -> assertFailure ("expected MultipleVariableUseError c or UnusedLinearBitsError 1, got: " ++ show err)
-              Right _ -> pure ()
+              Left err -> assertFailure ("expected MultipleVariableUseError c, got: " ++ show err)
+              Right _ -> assertFailure ("expected MultipleVariableUseError c, but got success")
         , testCase "f 0:qs = 1:qs and f 1:qs = 0:qs typechecks" $
             case typeCheck bit4MultiClauseProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
@@ -471,18 +466,18 @@ idQubitProgram =
         }
     ]
 
--- dropQ :: Qubit -> Bit
--- dropQ q = 0
+-- dropQ :: (Qubit, Qubit) -> Bit
+-- dropQ (q, q') = q
 unusedQubitProgram :: Program
 unusedQubitProgram =
   Program
     [ Decl
         { declIdentifier = "dropQ"
-        , declType = TNonReversibleFunction qubit (TPrim TBit)
+        , declType = TNonReversibleFunction (TTuple [qubit, qubit]) (qubit)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PBitLit 0)
+                { clauseParams = PLeftExpr (PTuple [PName "q", PName "q'"])
+                , clauseRhs = ELeftExpr (PName "q")
                 }
             ]
         }
@@ -505,41 +500,21 @@ dupQubitProgram =
         }
     ]
 
--- aux :: Qubit[1] -> Qubit[1]
--- aux [q] = case meas q of
---   0 -> qinit 1
---   1 -> let [r] = qinit 1 in [X r]
 -- bad :: Qubit[1] <-> Qubit[1]
--- bad qs = aux qs
-reversibleCallsMeasureProgram :: Program
-reversibleCallsMeasureProgram =
+-- bad [q] = let [r] = qinit 1 in [q]
+reversibleCallsQinitProgram :: Program
+reversibleCallsQinitProgram =
   Program
     [ Decl
-        { declIdentifier = "aux"
-        , declType = TNonReversibleFunction (TVec qubit 1) (TVec qubit 1)
-        , declClauses =
-            [ FunClause
-                { clauseParams = listPattern [PName "q"]
-                , clauseRhs =
-                    ECase
-                      (ELeftExpr (PApply "meas" (PName "q")))
-                      [ (PBitLit 0, ELeftExpr (PQinit 1))
-                      , ( PBitLit 1
-                        , ELet
-                            [(listLeftExpr [PName "r"], ELeftExpr (PQinit 1))]
-                            (listExpr [PApply "X" (PName "r")])
-                        )
-                      ]
-                }
-            ]
-        }
-    , Decl
         { declIdentifier = "bad"
         , declType = TReversibleFunction (TVec qubit 1) (TVec qubit 1)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PName "qs")
-                , clauseRhs = ELeftExpr (PApply "aux" (PName "qs"))
+                { clauseParams = listPattern [PName "q"]
+                , clauseRhs =
+                    ELet
+                      [(listLeftExpr [PName "r"], ELeftExpr (PQinit 1))]
+                      (listExpr [PName "q"])
                 }
             ]
         }

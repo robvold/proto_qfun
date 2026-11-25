@@ -168,7 +168,7 @@ checkCaseArm liveAfter killedAfter bitCountAfter (pat, body) = do
   bindLeft pat
   checkExpr body
   assertNoUnused
-  pure bitCountAfter
+  gets bitCount
 
 checkLeft :: T.LeftExpr -> TC ()
 checkLeft (T.PVar name) = useVar name
