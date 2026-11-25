@@ -152,6 +152,7 @@ checkExpr (T.ECase scrut arms) = do -- TODO: Extra check this code.
     s
       { liveVar = []
       , killedVar = liveAfter ++ killedAfter
+      , bitCount = bitCountAfter
       }
 
 checkLetBinding :: (T.Pattern, T.Expr) -> TC ()

@@ -38,16 +38,6 @@ tests =
         ]
     , testGroup
         "Checking"
-         
-          -- testCase "Bit literal 0 elaborates to LitBit" $
-        --     case typeCheck bitLit0Program of
-        --       Left err -> assertFailure ("expected success, got: " ++ show err)
-        --       Right prog ->
-        --         case soleClauseRhs prog of
-        --           TypedAST.ELeftExpr (TypedAST.PDataType (TypedAST.LitBit (Bit False))) ->
-        --             pure ()
-        --           other ->
-        --             assertFailure ("expected LitBit False, got: " ++ show other)
         [ testCase "qinit 2 elaborates as PQinit" $
             case typeCheck qinit2Program of
               Left err -> assertFailure ("expected success, got: " ++ show err)
@@ -149,6 +139,23 @@ tests =
               Left (MultipleVariableUseError _) -> pure ()
               Left err -> assertFailure ("expected MultipleVariableUseError, got: " ++ show err)
               Right _ -> assertFailure "expected MultipleVariableUseError, got success"
+        , testCase "Bit literal 0 elaborates to LitBit" $ -- TODO: Rename test
+            case typeCheck bitLit0Program of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right prog ->
+                case soleClauseRhs prog of
+                  TypedAST.ELeftExpr (TypedAST.PDataType (TypedAST.LitBit (Bit False))) ->
+                    pure ()
+                  other ->
+                    assertFailure ("expected LitBit False, got: " ++ show other)
+        , testCase "let p = case c of 0 -> 0; 1 -> 1 in (0, p) leaves the outer bit owed" $
+            case typeCheck letAroundInnerCaseProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "nested case c of 0 -> (0, 0); 1 -> (0, 1) typechecks" $
+            case typeCheck nestedBitCaseProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
         ]
     , testGroup
         "Coverage"
@@ -216,7 +223,8 @@ tests =
         , testCase "let b' = case c of 0 -> b; 1 -> not b in (c, b') does not typecheck" $ -- Maybe change position of this test to lineariy instead
             case typeCheck bitCnotProgram of
               Left (MultipleVariableUseError "c") -> pure ()
-              Left err -> assertFailure ("expected MultipleVariableUseError c, got: " ++ show err)
+              Left (UnusedLinearBitsError 1) -> pure ()
+              Left err -> assertFailure ("expected MultipleVariableUseError c or UnusedLinearBitsError 1, got: " ++ show err)
               Right _ -> pure ()
         , testCase "f 0:qs = 1:qs and f 1:qs = 0:qs typechecks" $
             case typeCheck bit4MultiClauseProgram of
@@ -658,6 +666,97 @@ bit2ReversibleBadProgram =
             ]
         }
     ]
+
+
+-- f :: (Bit, Bit) <-> (Bit, Bit)
+-- f (b, c) =
+--   case b of
+--     0 -> let p = case c of 0 -> 0; 1 -> 1 in (0, p)
+--     1 -> let p = case c of 0 -> 0; 1 -> 1 in (1, p)
+letAroundInnerCaseProgram :: Program
+letAroundInnerCaseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType =
+            TReversibleFunction
+              (TTuple [TPrim TBit, TPrim TBit])
+              (TTuple [TPrim TBit, TPrim TBit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "b", PName "c"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ ( PBitLit 0
+                        , ELet
+                            [ ( PName "p"
+                              , ECase
+                                  (ELeftExpr (PName "c"))
+                                  [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                                  , (PBitLit 1, ELeftExpr (PBitLit 1))
+                                  ]
+                              )
+                            ]
+                            (ELeftExpr (PTuple [PBitLit 0, PName "p"]))
+                        )
+                      , ( PBitLit 1
+                        , ELet
+                            [ ( PName "p"
+                              , ECase
+                                  (ELeftExpr (PName "c"))
+                                  [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                                  , (PBitLit 1, ELeftExpr (PBitLit 1))
+                                  ]
+                              )
+                            ]
+                            (ELeftExpr (PTuple [PBitLit 1, PName "p"]))
+                        )
+                      ]
+                }
+            ]
+        }
+    ]
+
+-- f :: (Bit, Bit) <-> (Bit, Bit)
+-- f (b, c) =
+--   case b of
+--     0 -> case c of 0 -> (0, 0); 1 -> (0, 1)
+--     1 -> case c of 0 -> (1, 0); 1 -> (1, 1)
+nestedBitCaseProgram :: Program
+nestedBitCaseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType =
+            TReversibleFunction
+              (TTuple [TPrim TBit, TPrim TBit])
+              (TTuple [TPrim TBit, TPrim TBit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "b", PName "c"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ ( PBitLit 0
+                        , ECase
+                            (ELeftExpr (PName "c"))
+                            [ (PBitLit 0, ELeftExpr (PTuple [PBitLit 0, PBitLit 0]))
+                            , (PBitLit 1, ELeftExpr (PTuple [PBitLit 0, PBitLit 1]))
+                            ]
+                        )
+                      , ( PBitLit 1
+                        , ECase
+                            (ELeftExpr (PName "c"))
+                            [ (PBitLit 0, ELeftExpr (PTuple [PBitLit 1, PBitLit 0]))
+                            , (PBitLit 1, ELeftExpr (PTuple [PBitLit 1, PBitLit 1]))
+                            ]
+                        )
+                      ]
+                }
+            ]
+        }
+    ]  
 
 -- flipFirst :: Bit[4] <-> Bit[4]
 -- flipFirst xs = case xs of
