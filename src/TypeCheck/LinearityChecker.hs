@@ -10,6 +10,7 @@ import TypeCheck.Monad (TCState (..), TC, throwTC)
 import qualified Data.Map as Map
 import Control.Monad (when, unless)
 import Control.Monad.State (gets, modify)
+import Data.List (sort, (\\))
 
 -- | Check linearity of a program.
 checkLinearity :: T.Program -> TC ()
@@ -138,37 +139,41 @@ bindLeft (T.PQinit _) =
 checkExpr :: T.Expr -> TC ()
 checkExpr (T.ELeftExpr le) =
   checkLeft le
-checkExpr (T.ELetExpr binding body) = do
-  checkLetBinding binding
-  checkExpr body
-checkExpr (T.ECase scrut arms) = do -- TODO: Extra check this code.
-  checkExpr scrut
-  liveAfter <- gets liveVar
-  killedAfter <- gets killedVar
-  bitCountAfter <- gets bitCount
-  newBitCounts <- mapM (checkCaseArm liveAfter killedAfter bitCountAfter) arms
-  when (any (/= (newBitCounts !! 0)) newBitCounts) $
-    throwTC (UnusedLinearBitsError (newBitCounts !! 0))
-  -- Each arm consumed every var that was live after the scrutinee.
-  modify $ \s ->
-    s
-      { liveVar = []
-      , killedVar = liveAfter ++ killedAfter
-      , bitCount = newBitCounts !! 0
-      }
-
-checkLetBinding :: (T.Pattern, T.Expr) -> TC ()
-checkLetBinding (pat, rhs) = do
+checkExpr (T.ELetExpr (pat, rhs) body) = do
   checkExpr rhs
   bindPattern pat
+  checkExpr body
+checkExpr (T.ECase scrut arms) = do
+  checkExpr scrut
+  liveAfter   <- gets liveVar
+  killedAfter <- gets killedVar
+  bitsAfter   <- gets bitCount
+  results <- mapM (checkCaseArm liveAfter killedAfter bitsAfter) arms
+  case results of
+    [] -> pure ()  -- EmptyCaseError is raised earlier, in Checker
+    (lives0, bits0) : rest -> do
+      when (any ((/= lives0) . fst) rest) $
+        throwTC (LinearityError "case arms consume different variables")
+      when (any ((/= bits0) . snd) rest) $
+        throwTC (LinearityError "case arms write back different numbers of bit literals")
+      modify $ \s -> s
+        { liveVar   = lives0
+        , killedVar = (liveAfter \\ lives0) ++ killedAfter
+        , bitCount  = bits0
+        }
+  
 
-checkCaseArm :: [T.Identifier] -> [T.Identifier] -> Int -> (T.LeftExpr, T.Expr) -> TC Int
-checkCaseArm liveAfter killedAfter bitCountAfter (pat, body) = do
-  modify $ \s -> s { liveVar = liveAfter, killedVar = killedAfter, bitCount = bitCountAfter }
+checkCaseArm :: [T.Identifier] -> [T.Identifier] -> Int -> (T.LeftExpr, T.Expr) -> TC ([T.Identifier], Int)
+checkCaseArm liveAfter killedAfter bitsAfter (pat, body) = do
+  modify $ \s -> s { liveVar = liveAfter, killedVar = killedAfter, bitCount = bitsAfter }
   bindLeft pat
   checkExpr body
-  assertNoUnused
-  gets bitCount
+  lives <- gets liveVar
+  bits  <- gets bitCount
+  let leftover = filter (`notElem` liveAfter) lives
+  unless (null leftover) $ throwTC (UnusedLinearVariablesError leftover)
+  when (bits > bitsAfter) $ throwTC (UnusedLinearBitsError (bits - bitsAfter))
+  pure (sort lives, bits)
 
 checkLeft :: T.LeftExpr -> TC ()
 checkLeft (T.PVar name) = useVar name
