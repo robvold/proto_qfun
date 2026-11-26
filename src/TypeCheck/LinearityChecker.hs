@@ -164,15 +164,15 @@ checkExpr (T.ECase scrut arms) = do
   
 
 checkCaseArm :: [T.Identifier] -> [T.Identifier] -> Int -> (T.LeftExpr, T.Expr) -> TC ([T.Identifier], Int)
-checkCaseArm liveAfter killedAfter bitsAfter (pat, body) = do
-  modify $ \s -> s { liveVar = liveAfter, killedVar = killedAfter, bitCount = bitsAfter }
+checkCaseArm liveBefore killedBefore bitsBefore (pat, body) = do
+  modify $ \s -> s { liveVar = liveBefore, killedVar = killedBefore, bitCount = bitsBefore }
   bindLeft pat
   checkExpr body
   lives <- gets liveVar
   bits  <- gets bitCount
-  let leftover = filter (`notElem` liveAfter) lives
+  let leftover = filter (`notElem` liveBefore) lives
   unless (null leftover) $ throwTC (UnusedLinearVariablesError leftover)
-  when (bits > bitsAfter) $ throwTC (UnusedLinearBitsError (bits - bitsAfter))
+  when (bits > bitsBefore) $ throwTC (UnusedLinearBitsError (bits - bitsBefore))
   pure (sort lives, bits)
 
 checkLeft :: T.LeftExpr -> TC ()
@@ -180,7 +180,10 @@ checkLeft (T.PVar name) = useVar name
 checkLeft (T.PCons h t) = checkLeft h >> checkLeft t
 checkLeft T.PNil = pure ()
 checkLeft (T.PTuple es) = mapM_ checkLeft es
-checkLeft (T.PDataType (T.LitBit _)) = modify (\s -> s { bitCount = bitCount s - 1 })
+checkLeft (T.PDataType (T.LitBit _)) = do
+  n <- gets bitCount
+  when (n < 1) $ throwTC (UnusedLinearBitsError n)
+  modify (\s -> s { bitCount = n - 1 })
 checkLeft (T.PAppFunction name arg) = do
   checkCall name
   checkLeft arg
