@@ -10,6 +10,7 @@ import TypeCheck.Monad (TCState (..), TC, throwTC)
 import qualified Data.Map as Map
 import Control.Monad (when, unless)
 import Control.Monad.State (gets, modify)
+import Data.List (sort, (\\))
 
 -- | Check linearity of a program.
 checkLinearity :: T.Program -> TC ()
@@ -45,7 +46,7 @@ checkClauseLin name clause = do
 
 resetLiveState :: TC ()
 resetLiveState =
-  modify (\s -> s { liveVar = [], killedVar = [] })
+  modify (\s -> s { liveVar = [], killedVar = [], bitCount = 0 })
 
 addLive :: T.Identifier -> TC ()
 addLive name = do
@@ -78,6 +79,9 @@ useVar name = do
 assertNoUnused :: TC ()
 assertNoUnused = do
   lives <- gets liveVar
+  bitCount <- gets bitCount
+  when (bitCount /= 0) $
+    throwTC (UnusedLinearBitsError bitCount)
   unless (null lives) $
     throwTC (UnusedLinearVariablesError lives)
 
@@ -117,7 +121,7 @@ bindLeft (T.PVar name) = addLive name
 bindLeft (T.PCons h t) = bindLeft h >> bindLeft t
 bindLeft T.PNil = pure ()
 bindLeft (T.PTuple es) = mapM_ bindLeft es
-bindLeft (T.PDataType _) = pure ()
+bindLeft (T.PDataType (T.LitBit _)) = modify (\s -> s { bitCount = bitCount s + 1 })
 bindLeft (T.PAppFunction name _) =
   throwTC (FunctionApplicationInPatternError name)
 bindLeft (T.PBuiltin b _) =
@@ -135,39 +139,51 @@ bindLeft (T.PQinit _) =
 checkExpr :: T.Expr -> TC ()
 checkExpr (T.ELeftExpr le) =
   checkLeft le
-checkExpr (T.ELetExpr binding body) = do
-  checkLetBinding binding
-  checkExpr body
-checkExpr (T.ECase scrut arms) = do -- TODO: Extra check this code.
-  checkExpr scrut
-  liveAfter <- gets liveVar
-  killedAfter <- gets killedVar
-  mapM_ (checkCaseArm liveAfter killedAfter) arms
-  -- Each arm consumed every var that was live after the scrutinee.
-  modify $ \s ->
-    s
-      { liveVar = []
-      , killedVar = liveAfter ++ killedAfter
-      }
-
-checkLetBinding :: (T.Pattern, T.Expr) -> TC ()
-checkLetBinding (pat, rhs) = do
+checkExpr (T.ELetExpr (pat, rhs) body) = do
   checkExpr rhs
   bindPattern pat
+  checkExpr body
+checkExpr (T.ECase scrut arms) = do
+  checkExpr scrut
+  liveAfter   <- gets liveVar
+  killedAfter <- gets killedVar
+  bitsAfter   <- gets bitCount
+  results <- mapM (checkCaseArm liveAfter killedAfter bitsAfter) arms
+  case results of
+    [] -> pure ()  -- EmptyCaseError is raised earlier, in Checker
+    (lives0, bits0) : rest -> do
+      when (any ((/= lives0) . fst) rest) $
+        throwTC (LinearityError "case arms consume different variables")
+      when (any ((/= bits0) . snd) rest) $
+        throwTC (LinearityError "case arms write back different numbers of bit literals")
+      modify $ \s -> s
+        { liveVar   = lives0
+        , killedVar = (liveAfter \\ lives0) ++ killedAfter
+        , bitCount  = bits0
+        }
+  
 
-checkCaseArm :: [T.Identifier] -> [T.Identifier] -> (T.LeftExpr, T.Expr) -> TC ()
-checkCaseArm liveAfter killedAfter (pat, body) = do
-  modify $ \s -> s { liveVar = liveAfter, killedVar = killedAfter }
+checkCaseArm :: [T.Identifier] -> [T.Identifier] -> Int -> (T.LeftExpr, T.Expr) -> TC ([T.Identifier], Int)
+checkCaseArm liveBefore killedBefore bitsBefore (pat, body) = do
+  modify $ \s -> s { liveVar = liveBefore, killedVar = killedBefore, bitCount = bitsBefore }
   bindLeft pat
   checkExpr body
-  assertNoUnused
+  lives <- gets liveVar
+  bits  <- gets bitCount
+  let leftover = filter (`notElem` liveBefore) lives
+  unless (null leftover) $ throwTC (UnusedLinearVariablesError leftover)
+  when (bits > bitsBefore) $ throwTC (UnusedLinearBitsError (bits - bitsBefore))
+  pure (sort lives, bits)
 
 checkLeft :: T.LeftExpr -> TC ()
 checkLeft (T.PVar name) = useVar name
 checkLeft (T.PCons h t) = checkLeft h >> checkLeft t
 checkLeft T.PNil = pure ()
 checkLeft (T.PTuple es) = mapM_ checkLeft es
-checkLeft (T.PDataType _) = pure ()
+checkLeft (T.PDataType (T.LitBit _)) = do
+  n <- gets bitCount
+  when (n < 1) $ throwTC (UnusedLinearBitsError n)
+  modify (\s -> s { bitCount = n - 1 })
 checkLeft (T.PAppFunction name arg) = do
   checkCall name
   checkLeft arg

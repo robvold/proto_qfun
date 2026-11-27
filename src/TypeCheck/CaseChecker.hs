@@ -8,10 +8,9 @@ import TypeCheck.Error (TypeError (..))
 import TypeCheck.Monad (TC, TCState (..), throwTC)
 import Types (Bit (..))
 import qualified Data.Map as M
-import Data.Maybe (isJust)
-import Control.Monad (when, foldM, zipWithM, unless)
+import Control.Monad (when, zipWithM)
 import Control.Monad.State (gets)
-import Data.List (transpose, nub)
+import Data.List (transpose)
 
 --------------------------------------------------------------------------------
 -- Exported functions
@@ -52,16 +51,15 @@ clausesToCase clauses
     clauseArm (FunClause (PLeftExpr pat) rhs) = Just (pat, rhs)
     clauseArm _ = Nothing
 
+
+inputType :: FunctionTypeExpression -> Maybe TypeExpr
+inputType (TReversibleFunction t _) = Just t
+inputType (TNonReversibleFunction t _) = Just t
+inputType (TNonReversibleFunctionNoArg _) = Nothing
+
 --------------------------------------------------------------------------------
 -- Exhaustive and orthogonality checking of patterns
 --------------------------------------------------------------------------------
-
--- Total classical bits. Qubits and other fields contribute 0.
-bitWidth :: TypeExpr -> Integer
-bitWidth (TPrim TBit) = 1
-bitWidth (TVec (TPrim TBit) n) = n
-bitWidth (TTuple ts) = sum (map bitWidth ts)
-bitWidth _ = 0
 
 checkPatterns :: Maybe TypeExpr -> [Pattern] -> TC ()
 checkPatterns mInput pats =
@@ -86,6 +84,13 @@ checkBitArms bitWidthNum arms = do
   where
     picks [] = []
     picks (y : ys) = (y, ys) : picks ys
+
+-- Number of classical bits
+bitWidth :: TypeExpr -> Integer
+bitWidth (TPrim TBit) = 1
+bitWidth (TVec (TPrim TBit) n) = n
+bitWidth (TTuple ts) = sum (map bitWidth ts)
+bitWidth _ = 0
 
 -- A cased bit is a literal in every arm
 mixedColumn :: [BitPrefix] -> Bool
@@ -172,67 +177,82 @@ vecSlots _ _ = Nothing
 -- Exhaustive and orthogonality checking of RHS/expression coverage
 --------------------------------------------------------------------------------
 
--- Reduce the clause body, reject overlapping leaves, and return that body.
 checkResults :: [Expr] -> TC [Expr]
 checkResults rhss = do
   reduced <- traverse (reduceExpr []) rhss
-  mapM_ orthogonal reduced
+  mapM_ expand reduced
   pure reduced
 
-split :: Expr -> TC [Expr]
-split (ECase scrut arms) = do
-  orthogonal scrut
-  unless (allRhsAreBits arms) $ checkScrutunee arms
-  concat <$> traverse (split . snd) arms
-split (ELetExpr (_pat, rhs) body) = do
-  orthogonal rhs
-  split body
-split other = pure [other]
+--------------------------
+-- Orthogonality checking:
+--------------------------
 
-orthogonal :: Expr -> TC ()
-orthogonal expr = do
-  leaves <- split expr
-  when (anyOverlap leaves) $
-    throwTC OverlappingArms
+-- Expands expression to every value it can produce
+expand :: Expr -> TC [LeftExpr]
+expand (ELeftExpr le) = pure [le]
+expand (ECase scrut arms) = do
+  _ <- expand scrut
+  armLeaves <- traverse (expand . snd) arms
+  checkLeaves (concat armLeaves)
+  pure (concat armLeaves)
+expand (ELetExpr (pat, rhs) body) = do
+  rhsLeaves <- expand rhs
+  outs <- fmap concat $ traverse (expandSubst pat body) rhsLeaves
+  checkLeaves outs
+  pure outs
+
+expandSubst :: Pattern -> Expr -> LeftExpr -> TC [LeftExpr]
+expandSubst (PLeftExpr p) body le = do
+  reduced <- reduceExpr [] (applySimul (bind p le) body)
+  expand reduced
+expandSubst PNoArg body _ = expand body
+
+bind :: LeftExpr -> LeftExpr -> [(Identifier, LeftExpr)]
+bind (PVar x) le = [(x, le)]
+bind (PTuple ps) (PTuple ls)
+  | length ps == length ls = concat (zipWith bind ps ls)
+bind (PCons p ps) (PCons l ls) = bind p l ++ bind ps ls
+bind _ _ = []
+
+applySimul :: [(Identifier, LeftExpr)] -> Expr -> Expr
+applySimul binds expr = applyBinds toVal (applyBinds toTemp expr)
   where
-    anyOverlap [] = False
-    anyOverlap (e : es) = any (\e' -> isJust (unifyExpr M.empty e (e'))) es || anyOverlap es
+    temps = ["##" ++ show i | i <- [0 .. length binds - 1]]
+    toTemp = zip (map fst binds) (map PVar temps)
+    toVal = zip temps (map snd binds)
 
-
-allRhsAreBits :: [(LeftExpr, Expr)] -> Bool
-allRhsAreBits = all (rhsIsBit . snd)
+checkLeaves :: [LeftExpr] -> TC ()
+checkLeaves leaves
+  | anyOverlap = throwTC OverlappingArms
+  | otherwise  = pure ()
   where
-    rhsIsBit (ELeftExpr le) = rhsLeftExprIsBit le
-    rhsIsBit _ = False
-    rhsLeftExprIsBit le = case le of
-      PDataType (LitBit _) -> True
-      PNil -> True
-      PTuple es -> all rhsLeftExprIsBit es
-      PCons a b -> rhsLeftExprIsBit a && rhsLeftExprIsBit b
-      _ -> False
+    slots = map slot leaves
+    anyOverlap = or [compatible a b | (a, b) <- pairs slots]
 
-checkScrutunee :: [(LeftExpr, Expr)] -> TC ()
-checkScrutunee arms = do
-  let armSlots = [(slotting pat, slotting leaf) | (pat, ELeftExpr leaf) <- arms]
-  let cleanPatterns = [[b | PDataType (LitBit b) <- pat] | (pat, _) <- armSlots]
-  if (all null cleanPatterns) 
-    then pure ()
-    else do
-      let columns = transpose (map snd armSlots)
-      let literalColumns = [bits | col <- columns, Just bits <- [traverse litBit col]]
-      when (null literalColumns) (throwTC ConditionalSwapErrorWithScrutunee)
-      let tuples = transpose literalColumns
-      when (length (nub tuples) /= length tuples) (throwTC OverlappingArms)
-      pure ()
-  where 
-    slotting (PTuple es) = concatMap slotting es
-    slotting (PCons a b) = slotting a ++ slotting b
-    slotting PNil = []
-    slotting basicType = [basicType]
-    litBit (PDataType (LitBit b)) = Just b
-    litBit _ = Nothing
+    pairs [] = []
+    pairs (x : xs) = map (x,) xs ++ pairs xs
 
--- Simplify an expression. A case on a known bit continues into that arm.
+data Atom = Lit Bit | Other 
+  deriving (Eq, Show)
+
+slot :: LeftExpr -> [Atom]
+slot (PTuple es) = concatMap slot es
+slot (PCons a b) = slot a ++ slot b
+slot PNil = []
+slot (PDataType (LitBit b)) = [Lit b]
+slot _ = [Other]
+
+compatible :: [Atom] -> [Atom] -> Bool
+compatible as bs = and (zipWith ok as bs)
+  where
+    ok (Lit x) (Lit y) = x == y
+    ok _ _ = True
+
+
+-------------
+-- Reduction:
+-------------
+
 reduceExpr :: Seen -> Expr -> TC Expr
 reduceExpr seen (ELeftExpr le) = ELeftExpr <$> reduceLeft seen le
 reduceExpr seen (ELetExpr (pat, rhs) body) = do
@@ -338,93 +358,3 @@ leftBinds name (PCons a b) = leftBinds name a || leftBinds name b
 leftBinds name (PTuple es) = any (leftBinds name) es
 leftBinds _ _ = False
 
--- Expressions are already reduced, so we can just unify the expressions.
-unifyExpr :: M.Map Identifier LeftExpr -> Expr -> Expr -> Maybe (M.Map Identifier LeftExpr)
-unifyExpr sub (ELeftExpr a) (ELeftExpr b) = unifyLeft sub a b
-unifyExpr sub (ELetExpr (pat1, rhs1) e1) (ELetExpr (pat2, rhs2) e2) = do
-  sub' <- unifyExpr sub rhs1 rhs2
-  sub'' <- case (pat1, pat2) of
-    (PNoArg, PNoArg) -> Just sub'
-    (PLeftExpr a, PLeftExpr b) -> unifyLeft sub' a b
-    _ -> Nothing
-  unifyExpr sub'' e1 e2
-unifyExpr sub (ECase s1 arms1) (ECase s2 arms2)
-  | length arms1 == length arms2 = do
-      sub' <- unifyExpr sub s1 s2
-      foldM (\s ((_, leaf1), (_, leaf2)) -> unifyExpr s leaf1 leaf2) sub' (zip arms1 arms2)
-unifyExpr _ _ _ = Nothing
-
-unifyLeft :: M.Map Identifier LeftExpr -> LeftExpr -> LeftExpr -> Maybe (M.Map Identifier LeftExpr)
-unifyLeft sub a b = go (chase sub a) (chase sub b)
-  where
-    go (PBuiltin BMeas _) t
-      | atomic t = Just sub
-    go t (PBuiltin BMeas _)
-      | atomic t = Just sub
-    go (PBuiltin BMeasure _) _ = Just sub
-    go _ (PBuiltin BMeasure _) = Just sub
-    go (PVar x) t = bind sub x t
-    go t (PVar x) = bind sub x t
-    go (PDataType d1) (PDataType d2)
-      | d1 == d2 = Just sub
-      | otherwise = Nothing
-    go (PCons a1 b1) (PCons a2 b2) = do
-      sub' <- unifyLeft sub a1 a2
-      unifyLeft sub' b1 b2
-    go PNil PNil = Just sub
-    go (PTuple xs) (PTuple ys) = unifyMany sub xs ys
-    go (PAppFunction f x) (PAppFunction g y)
-      | f == g = unifyLeft sub x y
-    go (PAppFunctionNoArg f) (PAppFunctionNoArg g)
-      | f == g = Just sub
-    go (PBuiltin tag x) (PBuiltin tag' y)
-      | tag == tag' = unifyLeft sub x y
-    go (PQinit n) (PQinit m)
-      | n == m = Just sub
-    go _ _ = Nothing
-    
-
-    unifyMany s [] [] = Just s
-    unifyMany s (x : xs) (y : ys) = do
-      s' <- unifyLeft s x y
-      unifyMany s' xs ys
-    unifyMany _ _ _ = Nothing
-
-    atomic (PCons _ _) = False
-    atomic (PTuple _) = False
-    atomic PNil = False
-    atomic _ = True
-
-bind :: M.Map Identifier LeftExpr -> Identifier -> LeftExpr -> Maybe (M.Map Identifier LeftExpr)
-bind sub x t =
-  case M.lookup x sub of
-    Just t' -> unifyLeft sub t' t
-    Nothing ->
-      case chase sub t of
-        PVar y | x == y -> Just sub
-        t'
-          | occurs sub x t' -> Nothing
-          | otherwise -> Just (M.insert x t' sub)
-
-chase :: M.Map Identifier LeftExpr -> LeftExpr -> LeftExpr
-chase sub lExpr = go [] lExpr
-  where
-    go seen (PVar x)
-      | x `elem` seen = PVar x
-      | Just t <- M.lookup x sub = go (x : seen) t
-    go _ other = other
-
-occurs :: M.Map Identifier LeftExpr -> Identifier -> LeftExpr -> Bool
-occurs sub x t =
-  case chase sub t of
-    PVar y -> x == y
-    PCons a b -> occurs sub x a || occurs sub x b
-    PTuple es -> any (occurs sub x) es
-    PAppFunction _ a -> occurs sub x a
-    PBuiltin _ a -> occurs sub x a
-    _ -> False
-
-inputType :: FunctionTypeExpression -> Maybe TypeExpr
-inputType (TReversibleFunction t _) = Just t
-inputType (TNonReversibleFunction t _) = Just t
-inputType (TNonReversibleFunctionNoArg _) = Nothing

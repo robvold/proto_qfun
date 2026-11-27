@@ -14,6 +14,7 @@ data TypeError
   = FunctionArgumentTypeError String 
   | MultipleVariableUseError Identifier
   | UnusedLinearVariablesError [Identifier]
+  | UnusedLinearBitsError Int
   | VariableAlreadyLiveError Identifier
   | VariableNotLiveError Identifier
   | FunctionApplicationInPatternError Identifier
@@ -42,6 +43,8 @@ instance Show TypeError where
     "linearity error: variable used twice: " ++ name
   show (UnusedLinearVariablesError names) =
     "linearity error: unused linear variable(s): " ++ intercalate ", " names
+  show (UnusedLinearBitsError count) =
+    "linearity error: unused linear bits: " ++ show count
   show (VariableAlreadyLiveError name) =
     "linearity error: variable already live: " ++ name
   show (VariableNotLiveError name) =

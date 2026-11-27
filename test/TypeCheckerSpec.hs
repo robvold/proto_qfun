@@ -10,7 +10,6 @@ import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
 import TypeCheck.Error (TypeError (..))
 import TypeChecker (typeCheck)
 import qualified TypedAST as TypedAST
-import Types (Bit (..))
 
 main :: IO ()
 main = defaultMain tests
@@ -38,16 +37,6 @@ tests =
         ]
     , testGroup
         "Checking"
-         
-          -- testCase "Bit literal 0 elaborates to LitBit" $
-        --     case typeCheck bitLit0Program of
-        --       Left err -> assertFailure ("expected success, got: " ++ show err)
-        --       Right prog ->
-        --         case soleClauseRhs prog of
-        --           TypedAST.ELeftExpr (TypedAST.PDataType (TypedAST.LitBit (Bit False))) ->
-        --             pure ()
-        --           other ->
-        --             assertFailure ("expected LitBit False, got: " ++ show other)
         [ testCase "qinit 2 elaborates as PQinit" $
             case typeCheck qinit2Program of
               Left err -> assertFailure ("expected success, got: " ++ show err)
@@ -108,10 +97,10 @@ tests =
               Left (MultipleVariableUseError "q") -> pure ()
               Left err -> assertFailure ("expected VariableUsedTwice q, got: " ++ show err)
               Right _ -> assertFailure "expected variable used twice error"
-        , testCase "reversible body cannot call measure" $
-            case typeCheck reversibleCallsMeasureProgram of
-              Left (ReversibleCallError "aux") -> pure ()
-              Left err -> assertFailure ("expected ReversibleCallError aux, got: " ++ show err)
+        , testCase "reversible body cannot call qinit" $
+            case typeCheck reversibleCallsQinitProgram of
+              Left (ReversibleCallError "qinit") -> pure ()
+              Left err -> assertFailure ("expected ReversibleCallError qinit, got: " ++ show err)
               Right _ -> assertFailure "expected reversible call error"
         , testCase "non-reversible body may call qinit" $
             case typeCheck qinit2Program of
@@ -149,6 +138,27 @@ tests =
               Left (MultipleVariableUseError _) -> pure ()
               Left err -> assertFailure ("expected MultipleVariableUseError, got: " ++ show err)
               Right _ -> assertFailure "expected MultipleVariableUseError, got success"
+        , testCase "const0 = 0 fails linearity check" $
+            case typeCheck bitLit0Program of
+              Left (UnusedLinearBitsError 0) -> pure ()
+              Left err -> assertFailure ("expected UnusedLinearBitsError 0, got: " ++ show err)
+              Right _ -> assertFailure "expected UnusedLinearBitsError 0"
+        , testCase "let p = case c of 0 -> 0; 1 -> 1 in (0, p) leaves the outer bit owed" $
+            case typeCheck letAroundInnerCaseProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "nested case c of 0 -> (0, 0); 1 -> (0, 1) typechecks" $
+            case typeCheck nestedBitCaseProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "let around inner case leaves outer variable live until body" $
+            case typeCheck letAroundInnerCaseOuterVarProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "bit literals and variables in let binding and let body typecheck" $
+            case typeCheck letAndBodyMixedProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
         ]
     , testGroup
         "Coverage"
@@ -182,8 +192,8 @@ tests =
               Right _ -> pure ()
         , testCase "let x = not 1 in case x of 0 -> x and 1 -> x overlaps 0" $
             case typeCheck letNotCaseOverlapsZeroProgram of
-            Left OverlappingArms -> pure ()
-            Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
+            Left (UnusedLinearBitsError 0) -> pure ()
+            Left err -> assertFailure ("expected UnusedLinearBitsError 1, got: " ++ show err)
             Right _ -> assertFailure "expected overlapping results"
         , testCase "let y = case b of 0 -> 0 and 1 -> 0 in y overlaps 0" $
             case typeCheck letCaseOverlapsZeroProgram of
@@ -203,21 +213,26 @@ tests =
             case typeCheck bit2CnotKeepXProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
-        , testCase "case on Bit[2] keeping x typechecks" $
+        , testCase "non bijection keeping x does not typecheck" $
             case typeCheck bit2KeepXProgram of
               Left OverlappingArms -> pure ()
               Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected overlapping results, but passed the TypeChecker"
         , testCase "case c of 0 -> (not b, 1) and 1 -> (0, b) does not typecheck, condtional swap on scrutunee" $
             case typeCheck caseConditionalSwapProgram of
-              Left ConditionalSwapErrorWithScrutunee -> pure ()
-              Left err -> assertFailure ("expected ConditionalSwapErrorWithScrutunee, got: " ++ show err)
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected conditional swap error with scrutunee, but got success"
         , testCase "let b' = case c of 0 -> b; 1 -> not b in (c, b') does not typecheck" $ -- Maybe change position of this test to lineariy instead
             case typeCheck bitCnotProgram of
-              Left (MultipleVariableUseError "c") -> pure ()
+              Left (UnusedLinearBitsError 1) -> pure ()
               Left err -> assertFailure ("expected MultipleVariableUseError c, got: " ++ show err)
-              Right _ -> pure ()
+              Right _ -> assertFailure ("expected MultipleVariableUseError c, but got success")
+        , testCase "non atomically reversible function does not typecheck" $ -- Maybe change position of this test to lineariy instead
+            case typeCheck notAtomicallyReversibleProgram of
+              Left (UnusedLinearBitsError 1) -> pure ()
+              Left err -> assertFailure ("expected UnusedLinearBitsError 1, got: " ++ show err)
+              Right _ -> assertFailure "expected UnusedLinearBitsError 1"
         , testCase "f 0:qs = 1:qs and f 1:qs = 0:qs typechecks" $
             case typeCheck bit4MultiClauseProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
@@ -459,18 +474,18 @@ idQubitProgram =
         }
     ]
 
--- dropQ :: Qubit -> Bit
--- dropQ q = 0
+-- dropQ :: (Qubit, Qubit) -> Bit
+-- dropQ (q, q') = q
 unusedQubitProgram :: Program
 unusedQubitProgram =
   Program
     [ Decl
         { declIdentifier = "dropQ"
-        , declType = TNonReversibleFunction qubit (TPrim TBit)
+        , declType = TNonReversibleFunction (TTuple [qubit, qubit]) (qubit)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PBitLit 0)
+                { clauseParams = PLeftExpr (PTuple [PName "q", PName "q'"])
+                , clauseRhs = ELeftExpr (PName "q")
                 }
             ]
         }
@@ -493,41 +508,21 @@ dupQubitProgram =
         }
     ]
 
--- aux :: Qubit[1] -> Qubit[1]
--- aux [q] = case meas q of
---   0 -> qinit 1
---   1 -> let [r] = qinit 1 in [X r]
 -- bad :: Qubit[1] <-> Qubit[1]
--- bad qs = aux qs
-reversibleCallsMeasureProgram :: Program
-reversibleCallsMeasureProgram =
+-- bad [q] = let [r] = qinit 1 in [q]
+reversibleCallsQinitProgram :: Program
+reversibleCallsQinitProgram =
   Program
     [ Decl
-        { declIdentifier = "aux"
-        , declType = TNonReversibleFunction (TVec qubit 1) (TVec qubit 1)
-        , declClauses =
-            [ FunClause
-                { clauseParams = listPattern [PName "q"]
-                , clauseRhs =
-                    ECase
-                      (ELeftExpr (PApply "meas" (PName "q")))
-                      [ (PBitLit 0, ELeftExpr (PQinit 1))
-                      , ( PBitLit 1
-                        , ELet
-                            [(listLeftExpr [PName "r"], ELeftExpr (PQinit 1))]
-                            (listExpr [PApply "X" (PName "r")])
-                        )
-                      ]
-                }
-            ]
-        }
-    , Decl
         { declIdentifier = "bad"
         , declType = TReversibleFunction (TVec qubit 1) (TVec qubit 1)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PName "qs")
-                , clauseRhs = ELeftExpr (PApply "aux" (PName "qs"))
+                { clauseParams = listPattern [PName "q"]
+                , clauseRhs =
+                    ELet
+                      [(listLeftExpr [PName "r"], ELeftExpr (PQinit 1))]
+                      (listExpr [PName "q"])
                 }
             ]
         }
@@ -658,6 +653,187 @@ bit2ReversibleBadProgram =
             ]
         }
     ]
+
+
+-- f :: (Bit, Bit) <-> (Bit, Bit)
+-- f (b, c) =
+--   case b of
+--     0 -> let p = case c of 0 -> 0; 1 -> 1 in (0, p)
+--     1 -> let p = case c of 0 -> 0; 1 -> 1 in (1, p)
+letAroundInnerCaseProgram :: Program
+letAroundInnerCaseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType =
+            TReversibleFunction
+              (TTuple [TPrim TBit, TPrim TBit])
+              (TTuple [TPrim TBit, TPrim TBit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "b", PName "c"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ ( PBitLit 0
+                        , ELet
+                            [ ( PName "p"
+                              , ECase
+                                  (ELeftExpr (PName "c"))
+                                  [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                                  , (PBitLit 1, ELeftExpr (PBitLit 1))
+                                  ]
+                              )
+                            ]
+                            (ELeftExpr (PTuple [PBitLit 0, PName "p"]))
+                        )
+                      , ( PBitLit 1
+                        , ELet
+                            [ ( PName "p"
+                              , ECase
+                                  (ELeftExpr (PName "c"))
+                                  [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                                  , (PBitLit 1, ELeftExpr (PBitLit 1))
+                                  ]
+                              )
+                            ]
+                            (ELeftExpr (PTuple [PBitLit 1, PName "p"]))
+                        )
+                      ]
+                }
+            ]
+        }
+    ]
+
+-- f :: (Bit, Bit) <-> (Bit, Bit)
+-- f (b, c) =
+--   case b of
+--     0 -> case c of 0 -> (0, 0); 1 -> (0, 1)
+--     1 -> case c of 0 -> (1, 0); 1 -> (1, 1)
+nestedBitCaseProgram :: Program
+nestedBitCaseProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType =
+            TReversibleFunction
+              (TTuple [TPrim TBit, TPrim TBit])
+              (TTuple [TPrim TBit, TPrim TBit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "b", PName "c"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ ( PBitLit 0
+                        , ECase
+                            (ELeftExpr (PName "c"))
+                            [ (PBitLit 0, ELeftExpr (PTuple [PBitLit 0, PBitLit 0]))
+                            , (PBitLit 1, ELeftExpr (PTuple [PBitLit 0, PBitLit 1]))
+                            ]
+                        )
+                      , ( PBitLit 1
+                        , ECase
+                            (ELeftExpr (PName "c"))
+                            [ (PBitLit 0, ELeftExpr (PTuple [PBitLit 1, PBitLit 0]))
+                            , (PBitLit 1, ELeftExpr (PTuple [PBitLit 1, PBitLit 1]))
+                            ]
+                        )
+                      ]
+                }
+            ]
+        }
+    ]  
+
+-- f :: (Qubit, Bit, Bit) <-> (Qubit, Bit, Bit)
+-- f (q, b, c) =
+--   case b of
+--     0 -> let p = case c of 0 -> 0; 1 -> 1 in (q, 0, p)
+--     1 -> let p = case c of 0 -> 0; 1 -> 1 in (q, 1, p)
+letAroundInnerCaseOuterVarProgram :: Program
+letAroundInnerCaseOuterVarProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType =
+            TReversibleFunction
+              (TTuple [qubit, TPrim TBit, TPrim TBit])
+              (TTuple [qubit, TPrim TBit, TPrim TBit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "q", PName "b", PName "c"])
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ ( PBitLit 0
+                        , ELet
+                            [ ( PName "p"
+                              , ECase
+                                  (ELeftExpr (PName "c"))
+                                  [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                                  , (PBitLit 1, ELeftExpr (PBitLit 1))
+                                  ]
+                              )
+                            ]
+                            (ELeftExpr (PTuple [PName "q", PBitLit 0, PName "p"]))
+                        )
+                      , ( PBitLit 1
+                        , ELet
+                            [ ( PName "p"
+                              , ECase
+                                  (ELeftExpr (PName "c"))
+                                  [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                                  , (PBitLit 1, ELeftExpr (PBitLit 1))
+                                  ]
+                              )
+                            ]
+                            (ELeftExpr (PTuple [PName "q", PBitLit 1, PName "p"]))
+                        )
+                      ]
+                }
+            ]
+        }
+    ]
+
+
+-- f :: (Bit, Bit, Bit, Bit) <-> (Bit, Bit, Bit, Bit)
+-- for every literal pair a, d:
+-- f (a, b1, d, b2) =
+--   let (b, b') = case b1 of 0 -> (a, 0); 1 -> (a, 1)
+--   in case b2 of
+--        0 -> (b, b', d, 0)
+--        1 -> (b, b', d, 1)
+letAndBodyMixedProgram :: Program
+letAndBodyMixedProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction bit4 bit4
+        , declClauses = [clause a d | a <- [0, 1], d <- [0, 1]]
+        }
+    ]
+  where
+    bit = TPrim TBit
+    bit4 = TTuple [bit, bit, bit, bit]
+    clause a d =
+      FunClause
+        { clauseParams =
+            PLeftExpr (PTuple [PBitLit a, PName "b1", PBitLit d, PName "b2"])
+        , clauseRhs =
+            ELet
+              [ ( PTuple [PName "b", PName "b'"]
+                , ECase (ELeftExpr (PName "b1"))
+                    [ (PBitLit 0, ELeftExpr (PTuple [PBitLit a, PBitLit 0]))
+                    , (PBitLit 1, ELeftExpr (PTuple [PBitLit a, PBitLit 1]))
+                    ]
+                )
+              ]
+              ( ECase (ELeftExpr (PName "b2"))
+                  [ (PBitLit 0, ELeftExpr (PTuple [PName "b", PName "b'", PBitLit d, PBitLit 0]))
+                  , (PBitLit 1, ELeftExpr (PTuple [PName "b", PName "b'", PBitLit d, PBitLit 1]))
+                  ]
+              )
+        }
 
 -- flipFirst :: Bit[4] <-> Bit[4]
 -- flipFirst xs = case xs of
@@ -1045,6 +1221,41 @@ bitCnotProgram =
                         , ECase (ELeftExpr (PName "c"))
                             [ (PBitLit 0, ELeftExpr (PName "b"))
                             , (PBitLit 1, ELeftExpr (PApply "not" (PName "b")))
+                            ]
+                        )
+                      ]
+                      (ELeftExpr (PTuple [PName "c", PName "b'"]))
+                }
+            ]
+        }
+    ]
+  where
+    bit2 = TTuple [TPrim TBit, TPrim TBit]
+
+
+-- This function is not atomically/locally reversible, 
+-- f :: (Bit, Bit) <-> (Bit, Bit)
+-- f (c, b) =
+--   let b' = case c of
+--              0 -> b
+--              1 -> b
+--   in (c, b')
+notAtomicallyReversibleProgram :: Program
+notAtomicallyReversibleProgram =
+  Program
+    [ notFunction
+    , Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction bit2 bit2
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "c", PName "b"])
+                , clauseRhs =
+                    ELet
+                      [ ( PName "b'"
+                        , ECase (ELeftExpr (PName "c"))
+                            [ (PBitLit 0, ELeftExpr (PName "b"))
+                            , (PBitLit 1, ELeftExpr (PName "b"))
                             ]
                         )
                       ]
