@@ -187,6 +187,7 @@ checkResults rhss = do
 -- Orthogonality checking:
 --------------------------
 
+-- Expands expression to every value it can produce
 expand :: Expr -> TC [LeftExpr]
 expand (ELeftExpr le) = pure [le]
 expand (ECase scrut arms) = do
@@ -221,11 +222,13 @@ applySimul binds expr = applyBinds toVal (applyBinds toTemp expr)
     toVal = zip temps (map snd binds)
 
 checkLeaves :: [LeftExpr] -> TC ()
-checkLeaves leaves =
-  case [p | p <- pairs (map slot leaves), uncurry compatible p] of
-    [] -> pure ()
-    _ -> throwTC OverlappingArms
+checkLeaves leaves
+  | anyOverlap = throwTC OverlappingArms
+  | otherwise  = pure ()
   where
+    slots = map slot leaves
+    anyOverlap = or [compatible a b | (a, b) <- pairs slots]
+
     pairs [] = []
     pairs (x : xs) = map (x,) xs ++ pairs xs
 
