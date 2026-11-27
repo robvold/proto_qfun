@@ -9,6 +9,7 @@ module AST (
   Expr (..),
   Pattern (..),
   PrimType (..),
+  Callee (..),
   listExpr,
   listLeftExpr,
   listPattern,
@@ -67,10 +68,15 @@ data LeftExpr
   | PTuple [LeftExpr] -- tuple, e.g. (b0, b1)
   | PBitLit Integer 
   | PQinit Integer -- qinit with a number of qubits
-  | PApply Identifier LeftExpr -- Function or constructor application, e.g. @CNOT [q1, q2]@
--- | PParen a -- parenthesized expression (e.g. nested expressions or patterns) 
+  | PApply Callee LeftExpr
   deriving (Eq, Show)
 
+data Callee
+  = CName Identifier
+  | CUncall Callee
+  | CCtrl Callee
+  | CLift Callee
+  deriving (Eq, Show)
 
 -- | Surface expressions
 data Expr
