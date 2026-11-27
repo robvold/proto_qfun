@@ -35,6 +35,7 @@ data TypeError
   | NonEqualArmLengths [Int]
   | NotCorrectArmLengthError Integer Integer
   | ConditionalSwapErrorWithScrutunee
+  | RecursiveDefinitionError [Identifier]
 
 instance Show TypeError where
   show (FunctionArgumentTypeError message) =
@@ -89,7 +90,8 @@ instance Show TypeError where
     "pattern has length " ++ show actual ++ " but expected " ++ show expected
   show ConditionalSwapErrorWithScrutunee =
     "conditional swap error with scrutunee, scrutunee cannot be conditionally swapped"
-
+  show (RecursiveDefinitionError names) =
+    "recursive definition: " ++ intercalate ", " names
 
 showArgumentCount :: FunctionArity -> String
 showArgumentCount NoArguments = "no arguments"
