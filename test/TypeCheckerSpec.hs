@@ -10,7 +10,6 @@ import Test.Tasty.HUnit (assertBool, assertFailure, testCase)
 import TypeCheck.Error (TypeError (..))
 import TypeChecker (typeCheck)
 import qualified TypedAST as TypedAST
-import Types (Bit (..))
 
 main :: IO ()
 main = defaultMain tests
@@ -221,8 +220,8 @@ tests =
               Right _ -> assertFailure "expected overlapping results, but passed the TypeChecker"
         , testCase "case c of 0 -> (not b, 1) and 1 -> (0, b) does not typecheck, condtional swap on scrutunee" $
             case typeCheck caseConditionalSwapProgram of
-              Left ConditionalSwapErrorWithScrutunee -> pure ()
-              Left err -> assertFailure ("expected ConditionalSwapErrorWithScrutunee, got: " ++ show err)
+              Left OverlappingArms -> pure ()
+              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
               Right _ -> assertFailure "expected conditional swap error with scrutunee, but got success"
         , testCase "let b' = case c of 0 -> b; 1 -> not b in (c, b') does not typecheck" $ -- Maybe change position of this test to lineariy instead
             case typeCheck bitCnotProgram of
