@@ -11,6 +11,7 @@ import AST
     PrimType (..),
     Program (..),
     TypeExpr (..),
+    Callee (..),
     listLeftExpr,
     tupleLeftExpr,
   )
@@ -60,7 +61,10 @@ keywords =
     "in",
     "case",
     "of",
-    "qinit"
+    "qinit",
+    "uncall",
+    "ctrl",
+    "lift"
   ]
 
 possibleIdentifierChar :: Parser Char
@@ -175,14 +179,21 @@ pQinit :: Parser LeftExpr
 pQinit = PQinit <$> (lKeyword "qinit" *> try lDecimal)
 
 
--- | Application / constructor args: list, literal, name, or parenthesized left-expr
--- (not bare cons, so @f x : xs@ is @(f x) : xs@).
+pCallee :: Parser Callee
+pCallee =
+  choice
+    [ CUncall <$> (lKeyword "uncall" *> pCallee)
+    , CCtrl <$> (lKeyword "ctrl" *> pCallee)
+    , CLift <$> (lKeyword "lift" *> pCallee)
+    , CName <$> lIdentifier
+    ]
+
 pLeftApply :: Parser LeftExpr
 pLeftApply = do
-  fn <- lIdentifier
+  callee <- pCallee
   horizontalSpace
   arg <- pLeftAppArg
-  pure (PApply fn arg)
+  pure (PApply callee arg)
 
 pLeftAppArg :: Parser LeftExpr
 pLeftAppArg =
