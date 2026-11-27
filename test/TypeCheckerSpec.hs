@@ -19,6 +19,18 @@ tests =
   testGroup
     "TypeChecker"
     [ testGroup
+        "Recursive Definitions"
+        [ testCase "recursive definition is rejected" $
+            case typeCheck mutualRecursiveProgram of
+              Left (RecursiveDefinitionError ["f", "g", "f"]) -> pure ()
+              Left err -> assertFailure ("expected RecursiveDefinitionError f, g, f, got: " ++ show err)
+              Right _ -> assertFailure "expected recursive definition error"
+        , testCase "use calls idQ" $
+            case typeCheck forwardCallProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        ],
+      testGroup
         "Patterns"
         [ testCase "TVec list sugar [q0, q1, q2] binds against Qubit[3]" $
             case typeCheck vec3ListSugarProgram of
@@ -275,6 +287,65 @@ soleClauseRhs (TypedAST.Program [d]) =
     _ -> error ("expected a single clause, got: " ++ show (TypedAST.declClauses d))
 soleClauseRhs p =
   error ("expected a single-decl program, got: " ++ show p)
+
+-- f :: Qubit <-> Qubit
+-- f q = g q
+-- g :: Qubit <-> Qubit
+-- g q = f q
+mutualRecursiveProgram :: Program
+mutualRecursiveProgram =
+  Program
+    [ Decl
+        { declIdentifier = "f"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PApply "g" (PName "q"))
+                }
+            ]
+        }
+    , Decl
+        { declIdentifier = "g"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PApply "f" (PName "q"))
+                }
+            ]
+        }
+    ]
+
+-- use :: Qubit <-> Qubit
+-- use q = idQ q
+-- idQ :: Qubit <-> Qubit
+-- idQ q = q
+forwardCallProgram :: Program
+forwardCallProgram =
+  Program
+    [ Decl
+        { declIdentifier = "use"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PApply "idQ" (PName "q"))
+                }
+            ]
+        }
+    , Decl
+        { declIdentifier = "idQ"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PName "q")
+                }
+            ]
+        }
+    ]
+
 
 -- f :: Qubit[3] <-> Qubit[3]
 -- f [q0, q1, q2] = [q0, q1, q2]
