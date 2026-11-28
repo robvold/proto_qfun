@@ -76,6 +76,6 @@ leftNames _ = []
 
 calleeName :: Callee -> Identifier
 calleeName (CName name) = name
-calleeName (CUncall callee) = calleeName callee
-calleeName (CCtrl callee) = calleeName callee
-calleeName (CLift callee) = calleeName callee
+calleeName (CUncall name) = name
+calleeName (CCtrl name) = name
+calleeName (CLift name) = name

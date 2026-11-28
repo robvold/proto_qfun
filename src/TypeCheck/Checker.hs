@@ -310,42 +310,30 @@ checkLeftExpr expected PNil =
 checkApply :: Callee -> LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 checkApply (CName name) arg =
   checkCallResult name (Just arg)
-checkApply (CCtrl c) arg = do
-  (inp, out, func) <- plainArrow c
+checkApply (CUncall name) arg = do
+  (inp, out) <- reversibleArrow name
+  arg' <- checkLeftExpr out arg -- Swaps the input and output types
+  pure (inp, TypedAST.PUncall name arg')
+checkApply (CCtrl name) arg = do
+  (inp, out) <- reversibleArrow name
   case arg of
-    PTuple [controlqubits, targetqubits] -> do
-      (qt, q') <- synthLeftExpr controlqubits
-      x' <- checkLeftExpr inp targetqubits
-      pure (TTuple [qt, out], TypedAST.PCtrl (func (TypedAST.PTuple [q', x'])))
+    PTuple [q, x] -> do
+      (qt, q') <- synthLeftExpr q
+      x' <- checkLeftExpr inp x
+      pure (TTuple [qt, out], TypedAST.PCtrl name (TypedAST.PTuple [q', x']))
     _ ->
       throwTC (FunctionArgumentTypeError "ctrl expects a pair (q, x)")
-checkApply callee arg = do
-  (inpType, out, func) <- plainArrow callee
-  arg' <- checkLeftExpr inpType arg
-  pure (out, func arg')
-
--- Given the callee, returns the input type, output type and a function
-plainArrow :: Callee -> TC (TypeExpr, TypeExpr, TypedAST.LeftExpr -> TypedAST.LeftExpr)
-plainArrow (CName name) = do
+checkApply (CLift name) arg = do
   (inp, out) <- reversibleArrow name
-  pure (inp, out, appNode name)
-plainArrow (CUncall c) = do
-  (inp, out, mk) <- plainArrow c
-  pure (out, inp, \arg -> TypedAST.PUncall (mk TypedAST.PNil) arg)
-plainArrow (CCtrl _) = -- TODO: think about this
-  throwTC (FunctionArgumentTypeError "ctrl must be the outer prefix")
-plainArrow (CLift c) = do
-  (inp, out, mk) <- plainArrow c
   unless (hasBit inp || hasBit out) $
     throwTC (FunctionArgumentTypeError "lift expects a bit type")
-  pure (bitsToQubits inp, bitsToQubits out, \arg -> TypedAST.PLift (mk TypedAST.PNil) arg)  
+  arg' <- checkLeftExpr (bitsToQubits inp) arg
+  pure (bitsToQubits out, TypedAST.PLift name arg')
   where 
-    bitsToQubits :: TypeExpr -> TypeExpr
     bitsToQubits (TPrim TBit) = TPrim TQubit
     bitsToQubits (TPrim t) = TPrim t
     bitsToQubits (TVec t n) = TVec (bitsToQubits t) n
     bitsToQubits (TTuple ts) = TTuple (map bitsToQubits ts)
-    hasBit :: TypeExpr -> Bool
     hasBit (TPrim TBit) = True
     hasBit (TPrim _) = False
     hasBit (TVec t _) = hasBit t

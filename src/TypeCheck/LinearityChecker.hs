@@ -130,11 +130,11 @@ bindLeft (T.PAppFunctionNoArg name) =
   throwTC (FunctionApplicationInPatternError name)
 bindLeft (T.PQinit _) =
   throwTC (FunctionApplicationInPatternError "qinit")
-bindLeft (T.PUncall _) =
+bindLeft (T.PUncall _ _) =
   throwTC (FunctionApplicationInPatternError "uncall")
-bindLeft (T.PCtrl _) =
+bindLeft (T.PCtrl _ _) =
   throwTC (FunctionApplicationInPatternError "ctrl")
-bindLeft (T.PLift _) =
+bindLeft (T.PLift _ _) =
   throwTC (FunctionApplicationInPatternError "lift")
 
 
@@ -200,9 +200,9 @@ checkLeft (T.PAppFunctionNoArg name) =
   checkCall name
 checkLeft (T.PQinit _) =
   checkCall "qinit"
-checkLeft (T.PUncall e) = checkLeft e
-checkLeft (T.PCtrl e) = checkLeft e
-checkLeft (T.PLift e) = checkLeft e
+checkLeft (T.PUncall name arg) = checkCall name >> checkLeft arg
+checkLeft (T.PCtrl name arg) = checkCall name >> checkLeft arg
+checkLeft (T.PLift name arg) = checkCall name >> checkLeft arg
 
 --------------------------------------------------------------------------------
 -- Cardinality (for <-> functions)

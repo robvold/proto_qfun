@@ -67,7 +67,7 @@ compileLeft decls lExpr = case lExpr of
   T.PBuiltin b arg -> compileBuiltin decls b arg
   T.PAppFunctionNoArg name -> compileAppNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
-  T.PUncall le -> do
+  T.PUncall le -> do -- * Does not support adjoint of swap
     n <- gets (length . csPending)
     v <- compileLeft decls le
     pending <- gets csPending
