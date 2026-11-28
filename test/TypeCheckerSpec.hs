@@ -301,7 +301,7 @@ mutualRecursiveProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PApply "g" (PName "q"))
+                , clauseRhs = ELeftExpr (PApply (CName "g") (PName "q"))
                 }
             ]
         }
@@ -311,7 +311,7 @@ mutualRecursiveProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PApply "f" (PName "q"))
+                , clauseRhs = ELeftExpr (PApply (CName "f") (PName "q"))
                 }
             ]
         }
@@ -330,7 +330,7 @@ forwardCallProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PApply "idQ" (PName "q"))
+                , clauseRhs = ELeftExpr (PApply (CName "idQ") (PName "q"))
                 }
             ]
         }
@@ -610,7 +610,7 @@ shouldBeReversibleProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PApply "H" (PName "q"))
+                , clauseRhs = ELeftExpr (PApply (CName "H") (PName "q"))
                 }
             ]
         }
@@ -979,7 +979,7 @@ letNotOverlapsZeroProgram =
                 { clauseParams = PLeftExpr (PBitLit 1)
                 , clauseRhs =
                     ELet
-                      [(PName "x", ELeftExpr (PApply "not" (PBitLit 1)))]
+                      [(PName "x", ELeftExpr (PApply (CName "not") (PBitLit 1)))]
                       (ELeftExpr (PName "x"))
                 }
             ]
@@ -1000,7 +1000,7 @@ notOverlapsZeroProgram =
         , declClauses =
             [ FunClause
                 { clauseParams = PLeftExpr (PBitLit 0)
-                , clauseRhs = ELeftExpr (PApply "not" (PBitLit 1))
+                , clauseRhs = ELeftExpr (PApply (CName "not") (PBitLit 1))
                 }
             , FunClause
                 { clauseParams = PLeftExpr (PBitLit 1)
@@ -1062,7 +1062,7 @@ letNotCaseOverlapsZeroProgram =
                 { clauseParams = PLeftExpr (PName "b")
                 , clauseRhs =
                     ELet
-                      [ (PName "x", ELeftExpr (PApply "not" (PBitLit 1))) ]
+                      [ (PName "x", ELeftExpr (PApply (CName "not") (PBitLit 1))) ]
                       (ECase (ELeftExpr (PName "b"))
                         [ (PBitLit 0, ELeftExpr (PName "x"))
                         , (PBitLit 1, ELeftExpr (PName "x"))
@@ -1141,7 +1141,7 @@ caseNotFixedWireProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PName "c"))
-                      [ (PBitLit 0, ELeftExpr (PTuple [PApply "not" (PName "b"), PBitLit 1]))
+                      [ (PBitLit 0, ELeftExpr (PTuple [PApply (CName "not") (PName "b"), PBitLit 1]))
                       , (PBitLit 1, ELeftExpr (PTuple [PName "b", PBitLit 0]))
                       ]
                 }
@@ -1231,7 +1231,7 @@ caseConditionalSwapProgram =
                 , clauseRhs =
                     ECase
                       (ELeftExpr (PName "c"))
-                      [ (PBitLit 0, ELeftExpr (PTuple [PApply "not" (PName "b"), PBitLit 1]))
+                      [ (PBitLit 0, ELeftExpr (PTuple [PApply (CName "not") (PName "b"), PBitLit 1]))
                       , (PBitLit 1, ELeftExpr (PTuple [PBitLit 0, PName "b"]))
                       ]
                 }
@@ -1259,7 +1259,7 @@ sameNameOverlapProgram =
                 , clauseRhs =
                     ECase (ELeftExpr (PName "c"))
                       [ (PBitLit 0, ELeftExpr (PTuple [PBitLit 0, PName "b"]))
-                      , (PBitLit 1, ELeftExpr (PTuple [PBitLit 0, PApply "not" (PName "b")]))
+                      , (PBitLit 1, ELeftExpr (PTuple [PBitLit 0, PApply (CName "not") (PName "b")]))
                       ]
                 }
             ]
@@ -1291,7 +1291,7 @@ bitCnotProgram =
                       [ ( PName "b'"
                         , ECase (ELeftExpr (PName "c"))
                             [ (PBitLit 0, ELeftExpr (PName "b"))
-                            , (PBitLit 1, ELeftExpr (PApply "not" (PName "b")))
+                            , (PBitLit 1, ELeftExpr (PApply (CName "not") (PName "b")))
                             ]
                         )
                       ]

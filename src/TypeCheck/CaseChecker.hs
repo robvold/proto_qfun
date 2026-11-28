@@ -272,6 +272,7 @@ reduceExpr seen (ECase scrut arms) = do
           reduceExpr seen leaf
     _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr seen leaf) arms
 
+
 reduceLeft :: Seen -> LeftExpr -> TC LeftExpr
 reduceLeft seen (PBuiltin b arg) = PBuiltin b <$> reduceLeft seen arg
 reduceLeft seen (PAppFunction name arg) = do
@@ -287,7 +288,18 @@ reduceLeft seen (PAppFunction name arg) = do
     _ -> pure (PAppFunction name arg')
 reduceLeft seen (PCons a b) = PCons <$> reduceLeft seen a <*> reduceLeft seen b
 reduceLeft seen (PTuple es) = PTuple <$> traverse (reduceLeft seen) es
+reduceLeft seen (PUncall e) = PUncall <$> reduceModifiedFunc seen e
+reduceLeft seen (PCtrl e) = PCtrl <$> reduceModifiedFunc seen e
+reduceLeft seen (PLift e) = PLift <$> reduceModifiedFunc seen e
 reduceLeft _ other = pure other
+
+reduceModifiedFunc :: Seen -> LeftExpr -> TC LeftExpr
+reduceModifiedFunc seen (PUncall e) = PUncall <$> reduceModifiedFunc seen e
+reduceModifiedFunc seen (PCtrl e) = PCtrl <$> reduceModifiedFunc seen e
+reduceModifiedFunc seen (PLift e) = PLift <$> reduceModifiedFunc seen e
+reduceModifiedFunc seen (PAppFunction name arg) = PAppFunction name <$> reduceLeft seen arg
+reduceModifiedFunc seen (PBuiltin b arg) = PBuiltin b <$> reduceLeft seen arg
+reduceModifiedFunc _ e = pure e
 
 type Seen = [(Identifier, LeftExpr)]
 
@@ -346,6 +358,9 @@ substLeft name le (PCons a b) = PCons (substLeft name le a) (substLeft name le b
 substLeft name le (PTuple es) = PTuple (map (substLeft name le) es)
 substLeft name le (PAppFunction f a) = PAppFunction f (substLeft name le a)
 substLeft name le (PBuiltin b a) = PBuiltin b (substLeft name le a)
+substLeft name le (PUncall e) = PUncall (substLeft name le e)
+substLeft name le (PCtrl e) = PCtrl (substLeft name le e)
+substLeft name le (PLift e) = PLift (substLeft name le e)
 substLeft _ _ other = other
 
 patBinds :: Identifier -> Pattern -> Bool

@@ -68,8 +68,14 @@ exprNames (ECase scrut arms) =
   exprNames scrut ++ concatMap (exprNames . snd) arms
 
 leftNames :: LeftExpr -> [Identifier]
-leftNames (PApply name arg) = name : leftNames arg
+leftNames (PApply callee arg) = calleeName callee : leftNames arg
 leftNames (PName name) = [name]
 leftNames (PCons a b) = leftNames a ++ leftNames b
 leftNames (PTuple es) = concatMap leftNames es
 leftNames _ = []
+
+calleeName :: Callee -> Identifier
+calleeName (CName name) = name
+calleeName (CUncall callee) = calleeName callee
+calleeName (CCtrl callee) = calleeName callee
+calleeName (CLift callee) = calleeName callee

@@ -2,7 +2,7 @@ module TypeCheck.Checker (
   checkDecl,
 ) where
 
-import AST (Decl (..), FunClause (..), Identifier, FunctionTypeExpression (..), TypeExpr (..), PrimType (..), Pattern (..), LeftExpr (..), Expr (..))
+import AST 
 import qualified TypedAST as TypedAST
 import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType, elabType, nestLets)
 import TypeCheck.CaseChecker (checkPatternCoverage)
@@ -11,6 +11,7 @@ import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..))
 import qualified Data.Map as Map
 import Control.Monad.State
+import Control.Monad (unless, when)
 
 checkDecl :: Decl -> TC TypedAST.Decl
 checkDecl decl = do
@@ -46,6 +47,14 @@ declOutputType :: FunctionTypeExpression -> TypeExpr
 declOutputType (TNonReversibleFunctionNoArg output) = output
 declOutputType (TNonReversibleFunction _ output) = output
 declOutputType (TReversibleFunction _ output) = output
+
+reversibleArrow :: Identifier -> TC (TypeExpr, TypeExpr)
+reversibleArrow name = do
+  mFun <- lookupFunction name
+  case mFun of
+    Just (TReversibleFunction inp out) -> pure (inp, out)
+    Just _ -> throwTC (FunctionArgumentTypeError (name ++ " must be <->"))
+    Nothing -> throwTC (UnknownFunctionError name)
 
 -- Look up a user decl or builtin function signature.
 lookupFunction :: Identifier -> TC (Maybe FunctionTypeExpression)
@@ -217,10 +226,8 @@ resolveName name = do
 synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 synthLeftExpr (PQinit n) =
   pure (TVec (TPrim TQubit) n, TypedAST.PQinit n)
-synthLeftExpr (PApply name arg) =
-  checkCallResult name (Just arg)
-synthLeftExpr (PName name) =
-  resolveName name
+synthLeftExpr (PApply callee arg) =
+  checkApply callee arg
 synthLeftExpr (PBitLit 0) =
   pure (TPrim TBit, TypedAST.PDataType (TypedAST.LitBit (Bit False)))
 synthLeftExpr (PBitLit 1) =
@@ -266,8 +273,10 @@ checkLeftExpr (TPrim TBit) (PBitLit _) =
   throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
 checkLeftExpr _ (PBitLit _) =
   throwTC (FunctionArgumentTypeError "literal at incompatible type")
-checkLeftExpr expected (PApply name arg) =
-  checkCall expected name (Just arg)
+checkLeftExpr expected (PApply callee arg) = do
+  (ty, node) <- checkApply callee arg
+  requireCompatible expected ty
+  pure node
 checkLeftExpr expected (PName name) = do
   (actual, name') <- resolveName name
   requireCompatible expected actual
@@ -298,12 +307,51 @@ checkLeftExpr expected (PCons _ _) =
 checkLeftExpr expected PNil =
   throwTC (FunctionArgumentTypeError ("list expression used at non-vector type: " ++ show expected))
 
--- Check a function call against an expected result type; return TypedAST app node.
-checkCall :: TypeExpr -> Identifier -> Maybe LeftExpr -> TC TypedAST.LeftExpr
-checkCall expected name mArg = do
-  (out, le') <- checkCallResult name mArg
-  requireCompatible expected out
-  pure le'
+checkApply :: Callee -> LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
+checkApply (CName name) arg =
+  checkCallResult name (Just arg)
+checkApply (CCtrl c) arg = do
+  (inp, out, func) <- plainArrow c
+  case arg of
+    PTuple [controlqubits, targetqubits] -> do
+      (qt, q') <- synthLeftExpr controlqubits
+      x' <- checkLeftExpr inp targetqubits
+      pure (TTuple [qt, out], TypedAST.PCtrl (func (TypedAST.PTuple [q', x'])))
+    _ ->
+      throwTC (FunctionArgumentTypeError "ctrl expects a pair (q, x)")
+checkApply callee arg = do
+  (inpType, out, func) <- plainArrow callee
+  arg' <- checkLeftExpr inpType arg
+  pure (out, func arg')
+
+-- Given the callee, returns the input type, output type and a function
+plainArrow :: Callee -> TC (TypeExpr, TypeExpr, TypedAST.LeftExpr -> TypedAST.LeftExpr)
+plainArrow (CName name) = do
+  (inp, out) <- reversibleArrow name
+  pure (inp, out, appNode name)
+plainArrow (CUncall c) = do
+  (inp, out, mk) <- plainArrow c
+  pure (out, inp, TypedAST.PUncall . mk)
+plainArrow (CCtrl _) = -- TODO: think about this
+  throwTC (FunctionArgumentTypeError "ctrl must be the outer prefix")
+plainArrow (CLift c) = do
+  (inp, out, mk) <- plainArrow c
+  unless (hasBit inp || hasBit out) $
+    throwTC (FunctionArgumentTypeError "lift expects a bit type")
+  pure (bitsToQubits inp, bitsToQubits out, TypedAST.PLift . mk)
+  where 
+    bitsToQubits :: TypeExpr -> TypeExpr
+    bitsToQubits (TPrim TBit) = TPrim TQubit
+    bitsToQubits (TPrim t) = TPrim t
+    bitsToQubits (TVec t n) = TVec (bitsToQubits t) n
+    bitsToQubits (TTuple ts) = TTuple (map bitsToQubits ts)
+    hasBit :: TypeExpr -> Bool
+    hasBit (TPrim TBit) = True
+    hasBit (TPrim _) = False
+    hasBit (TVec t _) = hasBit t
+    hasBit (TTuple ts) = any hasBit ts
+
+
 
 -- Type-check a call
 checkCallResult :: Identifier -> Maybe LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
@@ -333,7 +381,8 @@ checkCallResult name mArg = do
           throwTC (FunctionArityError name NoArguments OneArgument)
         (_, _) ->
           throwTC (FunctionArityError name OneArgument NoArguments)
-  where
-    appNode fun argNode = case Map.lookup fun builtins of
-      Just (_, tag) -> TypedAST.PBuiltin tag argNode
-      _ -> TypedAST.PAppFunction fun argNode
+
+appNode :: Identifier -> TypedAST.LeftExpr -> TypedAST.LeftExpr
+appNode fun argNode = case Map.lookup fun builtins of
+  Just (_, tag) -> TypedAST.PBuiltin tag argNode
+  _ -> TypedAST.PAppFunction fun argNode
