@@ -182,9 +182,9 @@ pQinit = PQinit <$> (lKeyword "qinit" *> try lDecimal)
 pCallee :: Parser Callee
 pCallee =
   choice
-    [ CUncall <$> (lKeyword "uncall" *> pCallee)
-    , CCtrl <$> (lKeyword "ctrl" *> pCallee)
-    , CLift <$> (lKeyword "lift" *> pCallee)
+    [ CUncall <$> (lKeyword "uncall" *> lIdentifier)
+    , CCtrl <$> (lKeyword "ctrl" *> lIdentifier)
+    , CLift <$> (lKeyword "lift" *> lIdentifier)
     , CName <$> lIdentifier
     ]
 

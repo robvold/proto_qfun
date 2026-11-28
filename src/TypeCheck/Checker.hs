@@ -331,14 +331,14 @@ plainArrow (CName name) = do
   pure (inp, out, appNode name)
 plainArrow (CUncall c) = do
   (inp, out, mk) <- plainArrow c
-  pure (out, inp, TypedAST.PUncall . mk)
+  pure (out, inp, \arg -> TypedAST.PUncall (mk TypedAST.PNil) arg)
 plainArrow (CCtrl _) = -- TODO: think about this
   throwTC (FunctionArgumentTypeError "ctrl must be the outer prefix")
 plainArrow (CLift c) = do
   (inp, out, mk) <- plainArrow c
   unless (hasBit inp || hasBit out) $
     throwTC (FunctionArgumentTypeError "lift expects a bit type")
-  pure (bitsToQubits inp, bitsToQubits out, TypedAST.PLift . mk)
+  pure (bitsToQubits inp, bitsToQubits out, \arg -> TypedAST.PLift (mk TypedAST.PNil) arg)  
   where 
     bitsToQubits :: TypeExpr -> TypeExpr
     bitsToQubits (TPrim TBit) = TPrim TQubit

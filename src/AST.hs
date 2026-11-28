@@ -73,9 +73,9 @@ data LeftExpr
 
 data Callee
   = CName Identifier
-  | CUncall Callee
-  | CCtrl Callee
-  | CLift Callee
+  | CUncall Identifier
+  | CCtrl Identifier
+  | CLift Identifier
   deriving (Eq, Show)
 
 -- | Surface expressions

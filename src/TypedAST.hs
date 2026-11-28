@@ -99,9 +99,9 @@ data LeftExpr
   | PAppFunction Identifier LeftExpr -- user function application, e.g. @not b@
   | PAppFunctionNoArg Identifier -- quantumTeleport
   | PQinit Integer -- qinit with a number of qubits
-  | PUncall LeftExpr LeftExpr
-  | PCtrl LeftExpr LeftExpr
-  | PLift LeftExpr LeftExpr
+  | PUncall Identifier LeftExpr
+  | PCtrl Identifier LeftExpr
+  | PLift Identifier LeftExpr
   deriving (Eq, Show)
 
 data DataType
