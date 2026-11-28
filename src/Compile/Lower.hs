@@ -69,7 +69,7 @@ compileLeft decls lExpr = case lExpr of
   T.PAppFunction name arg -> compileApp decls name arg
   T.PUncall _ -> notSupportedYet "uncall"
   T.PCtrl _ -> notSupportedYet "ctrl"
-  T.PLift _ -> notSupportedYet "lift"
+  T.PLift e -> compileLeft decls e
 
 compileAppNoArg :: DeclMap -> T.Identifier -> Comp Value
 compileAppNoArg decls name =
