@@ -3,9 +3,10 @@ module Compile.Lower (
   compileExpr,
 ) where
 
-import Control.Monad (unless, when)
+import Control.Monad (unless, when, void)
 import Control.Monad.State (get, gets, modify, put)
 import qualified Data.Map as Map
+import Data.List (elemIndex)
 import Data.List (sort)
 import Compile.Error (CompileError (..))
 import Compile.Helpers (at1, cxAt, ccxAt, invertPerm)
@@ -72,29 +73,24 @@ compileLeft decls lExpr = case lExpr of
   T.PUncall name arg -> do
     VWires argWs <- compileLeft decls arg
     saved <- gets csPending
-    modify $ \s -> s {csPending = []}
+    stripPending
     VWires wOrderFunc <- callUser decls name (VWires argWs) --gets result order
-    modify $ \s -> s {csPending = saved}
+    restorePending saved
     order <- wirePerm argWs wOrderFunc
     let argInv = map (argWs !!) (invertPerm order)
-    modify $ \s -> s {csPending = []}
-    _ <- callUser decls name (VWires argInv)
+    stripPending
+    void $ callUser decls name (VWires argInv) -- add gates to the state, ignore wire-order
     ops <- gets csPending
-    modify $ \s -> s {csPending = saved}
+    restorePending saved
     unless (null ops) $
       emitGate (Adjoint (foldl1 (>:) ops))
     pure (VWires argInv)
-
-wirePerm :: [Int] -> [Int] -> Comp [Int]
-wirePerm argWs got = do
-  order <- traverse pos got
-  unless (sort order == [0 .. length argWs - 1]) $
-    throwC (CompileBugError "uncall wires are not a permutation")
-  pure order
-  where
-    pos w = case elemIndex w argWs of
-      Just i -> pure i
-      Nothing -> throwC (CompileBugError "uncall wires are not a permutation")
+    where 
+      stripPending = modify $ \s -> s {csPending = []}
+      restorePending ops = modify $ \s -> s {csPending = ops}
+      wirePerm argWs got = 
+        maybe (throwC (CompileBugError "uncall wires are not a permutation")) pure
+          (traverse (`elemIndex` argWs) got)
 
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
