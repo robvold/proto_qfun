@@ -258,6 +258,35 @@ tests =
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".qf") . takeExtension)
           =<< listDirectory "example_programs"
+    , testGroup 
+        "function modifiers" 
+        [ testCase "uncall meas is rejected" $
+            case typeCheck uncallMeasProgram of
+              Left (FunctionArgumentTypeError msg) ->
+                assertBool msg ("must be <->" `isInfixOf` msg)
+              Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
+              Right _ -> assertFailure "expected uncall meas to be rejected"
+        , testCase "lift not typechecks at Qubit" $
+            case typeCheck liftNotProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "lift X is rejected" $
+            case typeCheck liftXProgram of
+              Left (FunctionArgumentTypeError msg) ->
+                assertBool msg ("lift expects a bit type" `isInfixOf` msg)
+              Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
+              Right _ -> assertFailure "expected lift X to be rejected"
+        , testCase "ctrl X on a pair typechecks" $
+            case typeCheck ctrlXProgram of
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
+        , testCase "ctrl X on one qubit is rejected" $
+            case typeCheck ctrlNotPairProgram of
+              Left (FunctionArgumentTypeError msg) ->
+                assertBool msg ("ctrl expects a pair" `isInfixOf` msg)
+              Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
+              Right _ -> assertFailure "expected ctrl X q to be rejected"
+        ]
     ]
 
 qubit :: TypeExpr
@@ -1406,3 +1435,86 @@ checkExample fname = do
       case typeCheck prog of
         Left err -> assertFailure ("typecheck " ++ path ++ ": " ++ show err)
         Right _ -> pure ()
+
+
+-- use q = uncall meas q
+uncallMeasProgram :: Program
+uncallMeasProgram =
+  Program
+    [ Decl
+        { declIdentifier = "use"
+        , declType = TNonReversibleFunction qubit (TPrim TBit)
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PApply (CUncall "meas") (PName "q"))
+                }
+            ]
+        }
+    ]
+
+-- use q = lift not q
+liftNotProgram :: Program
+liftNotProgram =
+  Program
+    [ notFunction
+    , Decl
+        { declIdentifier = "use"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PApply (CLift "not") (PName "q"))
+                }
+            ]
+        }
+    ]
+
+-- bad q = lift X q
+liftXProgram :: Program
+liftXProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PApply (CLift "X") (PName "q"))
+                }
+            ]
+        }
+    ]
+
+-- cx (c, t) = ctrl X (c, t)
+ctrlXProgram :: Program
+ctrlXProgram =
+  Program
+    [ Decl
+        { declIdentifier = "cx"
+        , declType = TReversibleFunction (TTuple [qubit, qubit]) (TTuple [qubit, qubit])
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "c", PName "t"])
+                , clauseRhs =
+                    ELeftExpr (PApply (CCtrl "X") (PTuple [PName "c", PName "t"]))
+                }
+            ]
+        }
+    ]
+
+-- bad q = ctrl X q
+ctrlNotPairProgram :: Program
+ctrlNotPairProgram =
+  Program
+    [ Decl
+        { declIdentifier = "bad"
+        , declType = TReversibleFunction qubit qubit
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PName "q")
+                , clauseRhs = ELeftExpr (PApply (CCtrl "X") (PName "q"))
+                }
+            ]
+        }
+    ]
