@@ -11,7 +11,7 @@ import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..))
 import qualified Data.Map as Map
 import Control.Monad.State
-import Control.Monad (unless, when)
+import Control.Monad (unless)
 
 checkDecl :: Decl -> TC TypedAST.Decl
 checkDecl decl = do
