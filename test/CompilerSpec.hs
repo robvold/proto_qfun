@@ -65,6 +65,18 @@ tests =
               Left (InvalidCaseError _) -> pure () 
               Left err -> assertFailure ("compile, expected InvalidCaseError, got: " ++ show err)
               Right _ -> assertFailure ("compile, expected InvalidCaseError but got success")
+        , testCase "uncall X is the adjoint of X" $
+            case compile uncallXProgram of
+              Left err -> assertFailure ("compile: " ++ show err)
+              Right hqp -> hqp @?= uncallXProgramHQP
+        , testCase "uncall cycle returns the inverse wire order" $
+            case compile uncallCycleProgram of
+              Left err -> assertFailure ("compile: " ++ show err)
+              Right hqp -> hqp @?= uncallCycleProgramHQP
+        , testCase "lift not compiles to X" $
+            case compile liftNotProgram of
+              Left err -> assertFailure ("compile: " ++ show err)
+              Right hqp -> hqp @?= liftNotProgramHQP
       ]
     ]
 
@@ -438,3 +450,144 @@ flippedCnotProgram =
     bit b = T.PDataType (T.LitBit (Types.Bit b))
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
+
+-- main :: Bit
+-- main = let [q] = qinit 1 in meas (uncall X q)
+uncallXProgram :: T.Program
+uncallXProgram =
+  T.Program
+    [ T.Decl
+        { T.declIdentifier = "main"
+        , T.declType = T.TNonReversibleFunctionNoArg (T.TPrim T.TBit)
+        , T.declClauses =
+            [ T.FunClause
+                { T.clauseParams = T.PNoArg
+                , T.clauseRhs =
+                    T.ELetExpr
+                      ( T.PLeftExpr (list [T.PVar "q"])
+                      , T.ELeftExpr (T.PQinit 1)
+                      )
+                      (T.ELeftExpr (T.PBuiltin T.BMeas (T.PUncall "X" (T.PVar "q"))))
+                }
+            ]
+        }
+    ]
+  where
+    list = foldr T.PCons T.PNil
+
+uncallXProgramHQP :: HQP.Program
+uncallXProgramHQP =
+  [ HQP.Unitary (HQP.Adjoint (at1 1 0 HQP.X))
+  , HQP.Measure [0]
+  ]
+
+-- cycle (a, b, c) = (c, a, b)
+-- main = let [a, b, c] = qinit 3; c' = X c; (x, y, z) = uncall cycle (a, b, c')
+--        in measure [x, y, z]
+uncallCycleProgram :: T.Program
+uncallCycleProgram =
+  T.Program
+    [ T.Decl
+        { T.declIdentifier = "main"
+        , T.declType = T.TNonReversibleFunctionNoArg (T.TVec (T.TPrim T.TBit) 3)
+        , T.declClauses =
+            [ T.FunClause
+                { T.clauseParams = T.PNoArg
+                , T.clauseRhs =
+                    T.ELetExpr
+                      ( T.PLeftExpr (list [T.PVar "a", T.PVar "b", T.PVar "c"])
+                      , T.ELeftExpr (T.PQinit 3)
+                      )
+                      ( T.ELetExpr
+                          ( T.PLeftExpr (T.PVar "c'")
+                          , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "c"))
+                          )
+                          ( T.ELetExpr
+                              ( T.PLeftExpr (T.PTuple [T.PVar "x", T.PVar "y", T.PVar "z"])
+                              , T.ELeftExpr
+                                  ( T.PUncall
+                                      "cycle"
+                                      (T.PTuple [T.PVar "a", T.PVar "b", T.PVar "c'"])
+                                  )
+                              )
+                              ( T.ELeftExpr
+                                  ( T.PBuiltin
+                                      T.BMeasure
+                                      (list [T.PVar "x", T.PVar "y", T.PVar "z"])
+                                  )
+                              )
+                          )
+                      )
+                }
+            ]
+        }
+    , T.Decl
+        { T.declIdentifier = "cycle"
+        , T.declType =
+            T.TReversibleFunction (T.TTuple [q, q, q]) (T.TTuple [q, q, q])
+        , T.declClauses =
+            [ T.FunClause
+                { T.clauseParams =
+                    T.PLeftExpr (T.PTuple [T.PVar "a", T.PVar "b", T.PVar "c"])
+                , T.clauseRhs =
+                    T.ELeftExpr (T.PTuple [T.PVar "c", T.PVar "a", T.PVar "b"])
+                }
+            ]
+        }
+    ]
+  where
+    q = T.TPrim T.TQubit
+    list = foldr T.PCons T.PNil
+
+uncallCycleProgramHQP :: HQP.Program
+uncallCycleProgramHQP =
+  [ HQP.Unitary (at1 3 2 HQP.X)
+  , HQP.Measure [1, 2, 0]
+  ]
+
+-- not b = case b of 0 -> 1; 1 -> 0
+-- main = let [q] = qinit 1 in meas (lift not q)
+liftNotProgram :: T.Program
+liftNotProgram =
+  T.Program
+    [ T.Decl
+        { T.declIdentifier = "main"
+        , T.declType = T.TNonReversibleFunctionNoArg (T.TPrim T.TBit)
+        , T.declClauses =
+            [ T.FunClause
+                { T.clauseParams = T.PNoArg
+                , T.clauseRhs =
+                    T.ELetExpr
+                      ( T.PLeftExpr (list [T.PVar "q"])
+                      , T.ELeftExpr (T.PQinit 1)
+                      )
+                      (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift "not" (T.PVar "q"))))
+                }
+            ]
+        }
+    , T.Decl
+        { T.declIdentifier = "not"
+        , T.declType = T.TReversibleFunction bitTy bitTy
+        , T.declClauses =
+            [ T.FunClause
+                { T.clauseParams = T.PLeftExpr (T.PVar "b")
+                , T.clauseRhs =
+                    T.ECase
+                      (T.ELeftExpr (T.PVar "b"))
+                      [ (bit False, T.ELeftExpr (bit True))
+                      , (bit True, T.ELeftExpr (bit False))
+                      ]
+                }
+            ]
+        }
+    ]
+  where
+    bitTy = T.TPrim T.TBit
+    bit b = T.PDataType (T.LitBit (Types.Bit b))
+    list = foldr T.PCons T.PNil
+
+liftNotProgramHQP :: HQP.Program
+liftNotProgramHQP =
+  [ HQP.Unitary (at1 1 0 HQP.X)
+  , HQP.Measure [0]
+  ]
