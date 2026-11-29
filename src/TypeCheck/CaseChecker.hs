@@ -288,18 +288,11 @@ reduceLeft seen (PAppFunction name arg) = do
     _ -> pure (PAppFunction name arg')
 reduceLeft seen (PCons a b) = PCons <$> reduceLeft seen a <*> reduceLeft seen b
 reduceLeft seen (PTuple es) = PTuple <$> traverse (reduceLeft seen) es
-reduceLeft seen (PUncall e) = PUncall <$> reduceModifiedFunc seen e
-reduceLeft seen (PCtrl e) = PCtrl <$> reduceModifiedFunc seen e
-reduceLeft seen (PLift e) = PLift <$> reduceModifiedFunc seen e
+reduceLeft seen (PUncall name arg) = PUncall name <$> reduceLeft seen arg
+reduceLeft seen (PCtrl name arg) = PCtrl name <$> reduceLeft seen arg
+reduceLeft seen (PLift name arg) = PLift name <$> reduceLeft seen arg
 reduceLeft _ other = pure other
 
-reduceModifiedFunc :: Seen -> LeftExpr -> TC LeftExpr
-reduceModifiedFunc seen (PUncall e) = PUncall <$> reduceModifiedFunc seen e
-reduceModifiedFunc seen (PCtrl e) = PCtrl <$> reduceModifiedFunc seen e
-reduceModifiedFunc seen (PLift e) = PLift <$> reduceModifiedFunc seen e
-reduceModifiedFunc seen (PAppFunction name arg) = PAppFunction name <$> reduceLeft seen arg
-reduceModifiedFunc seen (PBuiltin b arg) = PBuiltin b <$> reduceLeft seen arg
-reduceModifiedFunc _ e = pure e
 
 type Seen = [(Identifier, LeftExpr)]
 
@@ -358,9 +351,9 @@ substLeft name le (PCons a b) = PCons (substLeft name le a) (substLeft name le b
 substLeft name le (PTuple es) = PTuple (map (substLeft name le) es)
 substLeft name le (PAppFunction f a) = PAppFunction f (substLeft name le a)
 substLeft name le (PBuiltin b a) = PBuiltin b (substLeft name le a)
-substLeft name le (PUncall e) = PUncall (substLeft name le e)
-substLeft name le (PCtrl e) = PCtrl (substLeft name le e)
-substLeft name le (PLift e) = PLift (substLeft name le e)
+substLeft name le (PUncall f a) = PUncall f (substLeft name le a)
+substLeft name le (PCtrl f a) = PCtrl f (substLeft name le a)
+substLeft name le (PLift f a) = PLift f (substLeft name le a)
 substLeft _ _ other = other
 
 patBinds :: Identifier -> Pattern -> Bool

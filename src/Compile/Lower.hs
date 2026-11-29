@@ -65,25 +65,37 @@ compileLeft decls lExpr = case lExpr of
     ws <- traverse (compileLeft decls) xs
     pure (VWires [w | VWires vs <- ws, w <- vs])
   T.PBuiltin b arg -> compileBuiltin decls b arg
-  T.PAppFunctionNoArg name -> compileAppNoArg decls name
+  T.PAppFunctionNoArg name -> callUserNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
-  T.PUncall le -> do -- * Does not support adjoint of swap
-    n <- gets (length . csPending)
-    v <- compileLeft decls le
-    pending <- gets csPending
-    let ops = drop n pending
-    modify $ \s -> s {csPending = take n pending}
+  T.PLift name arg -> compileApp decls name arg
+  T.PCtrl _ _ -> notSupportedYet "ctrl"
+  T.PUncall name arg -> do
+    VWires argWs <- compileLeft decls arg
+    saved <- gets csPending
+    modify $ \s -> s {csPending = []}
+    VWires wOrderFunc <- callUser decls name (VWires argWs) --gets result order
+    modify $ \s -> s {csPending = saved}
+    order <- wirePerm argWs wOrderFunc
+    let argInv = map (argWs !!) (invertPerm order)
+    modify $ \s -> s {csPending = []}
+    _ <- callUser decls name (VWires argInv)
+    ops <- gets csPending
+    modify $ \s -> s {csPending = saved}
     unless (null ops) $
       emitGate (Adjoint (foldl1 (>:) ops))
-    pure v
-  T.PCtrl _ -> notSupportedYet "ctrl"
-  T.PLift e -> compileLeft decls e
+    pure (VWires argInv)
 
-compileAppNoArg :: DeclMap -> T.Identifier -> Comp Value
-compileAppNoArg decls name =
-  case Map.lookup name decls of
-    Just d -> callUserNoArg decls d
-    Nothing -> throwC (UnknownFunctionError name)
+wirePerm :: [Int] -> [Int] -> Comp [Int]
+wirePerm argWs got = do
+  order <- traverse pos got
+  unless (sort order == [0 .. length argWs - 1]) $
+    throwC (CompileBugError "uncall wires are not a permutation")
+  pure order
+  where
+    pos w = case elemIndex w argWs of
+      Just i -> pure i
+      Nothing -> throwC (CompileBugError "uncall wires are not a permutation")
+
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
 compileBuiltin decls b arg = case b of
@@ -140,10 +152,9 @@ compileBuiltin decls b arg = case b of
         _ -> throwC (InvalidOpError (name ++ " expects 3 qubit(s), got " ++ show (length ws)))
 
 compileApp :: DeclMap -> T.Identifier -> T.LeftExpr -> Comp Value
-compileApp decls name arg =
-  case Map.lookup name decls of
-    Just d -> callUser decls d arg
-    Nothing -> throwC (UnknownFunctionError name)
+compileApp decls name arg = do
+  argVal <- compileLeft decls arg
+  callUser decls name argVal
 
 
 withFreshEnv :: Comp a -> Comp a
@@ -154,26 +165,31 @@ withFreshEnv m = do
   modify $ \s -> s {csEnv = env0}
   pure result
 
-callUserNoArg :: DeclMap -> T.Decl -> Comp Value
-callUserNoArg decls decl = case T.declClauses decl of
-  [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
-    withFreshEnv $ compileExpr decls rhs
-  [T.FunClause {T.clauseParams = T.PLeftExpr _}] ->
-    throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument, got none")
-  _ ->
-    throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
+callUserNoArg :: DeclMap -> T.Identifier -> Comp Value
+callUserNoArg decls name = case Map.lookup name decls of  
+  Nothing -> throwC (UnknownFunctionError name)
+  Just decl -> case T.declClauses decl of
+    [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
+      withFreshEnv $ compileExpr decls rhs
+    [T.FunClause {T.clauseParams = T.PLeftExpr _}] ->
+      throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument, got none")
+    _ ->
+      throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
 
-callUser :: DeclMap -> T.Decl -> T.LeftExpr -> Comp Value
-callUser decls decl arg = case T.declClauses decl of
-  [T.FunClause {T.clauseParams = T.PLeftExpr pat, T.clauseRhs = rhs}] -> do
-    argVal <- compileLeft decls arg
-    withFreshEnv $ do
-      bindLeft pat argVal
-      compileExpr decls rhs
-  [T.FunClause {T.clauseParams = T.PNoArg}] ->
-    throwC (FunctionArityError (T.declIdentifier decl) "expected no arguments, got 1")
-  _ ->
-    throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
+callUser :: DeclMap -> T.Identifier -> Value -> Comp Value
+callUser decls name argVal =
+  case Map.lookup name decls of
+    Nothing -> throwC (UnknownFunctionError name)
+    Just decl -> case T.declClauses decl of
+      [T.FunClause {T.clauseParams = T.PLeftExpr pat, T.clauseRhs = rhs}] ->
+        withFreshEnv $ do
+          bindLeft pat argVal
+          compileExpr decls rhs
+      [T.FunClause {T.clauseParams = T.PNoArg}] ->
+        throwC (FunctionArityError name "expected no arguments, got 1")
+      _ ->
+        throwC (InvalidPatternError ("multi-clause or empty function: " ++ name))
+
 
 measureWires :: [Int] -> Comp Value
 measureWires ws = do
