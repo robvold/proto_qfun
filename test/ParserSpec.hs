@@ -57,7 +57,7 @@ bellPairMeasureExpected =
                         , ELeftExpr (PQinit 2)
                         )
                       , ( PName "q0'"
-                        , ELeftExpr (PApply (CName "f") (PName "q0"))
+                        , ELeftExpr (PApply (CName "H") (PName "q0"))
                         )
                       , ( PName "q'"
                         , ELeftExpr (PApply (CName "CNOT") (PCons (PName "q0'") (PCons (PName "q1") PNil)))

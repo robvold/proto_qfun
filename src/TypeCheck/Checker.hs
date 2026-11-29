@@ -226,6 +226,8 @@ resolveName name = do
 synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
 synthLeftExpr (PQinit n) =
   pure (TVec (TPrim TQubit) n, TypedAST.PQinit n)
+synthLeftExpr (PName name) =
+  resolveName name
 synthLeftExpr (PApply callee arg) =
   checkApply callee arg
 synthLeftExpr (PBitLit 0) =
