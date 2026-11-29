@@ -26,6 +26,7 @@ import Compile.Monad
 import HQP.QOp.Syntax (QOp (..), Step (..), (>:))
 import qualified TypedAST as T
 import Types (Bit (..))
+import TypeCheck.Helpers (builtins)
 
 ------------------------------------------------------------------------
 -- Expressions
@@ -71,26 +72,38 @@ compileLeft decls lExpr = case lExpr of
   T.PLift name arg -> compileApp decls name arg
   T.PCtrl _ _ -> notSupportedYet "ctrl"
   T.PUncall name arg -> do
-    VWires argWs <- compileLeft decls arg
+    let decls' = case Map.lookup name builtins of
+          Just (_, b) | b /= T.BMeas && b /= T.BMeasure ->
+            Map.insert name (builtinDecl name b) decls
+          _ -> decls
+    VWires argWs <- compileLeft decls' arg
     saved <- gets csPending
     stripPending
-    VWires wOrderFunc <- callUser decls name (VWires argWs) --gets result order
+    VWires wOrderFunc <- callUser decls' name (VWires argWs) --gets result order
     restorePending saved
     order <- wirePerm argWs wOrderFunc
     let argInv = map (argWs !!) (invertPerm order)
     stripPending
-    void $ callUser decls name (VWires argInv) -- add gates to the state, ignore wire-order
+    void $ callUser decls' name (VWires argInv) -- add gates to the state, ignore wire-order
     ops <- gets csPending
     restorePending saved
     unless (null ops) $
       emitGate (Adjoint (foldl1 (>:) ops))
     pure (VWires argInv)
-    where 
+    where
       stripPending = modify $ \s -> s {csPending = []}
       restorePending ops = modify $ \s -> s {csPending = ops}
-      wirePerm argWs got = 
+      wirePerm argWs got =
         maybe (throwC (CompileBugError "uncall wires are not a permutation")) pure
           (traverse (`elemIndex` argWs) got)
+      builtinDecl fName b = -- a dummy declaration for the builtin function
+        T.Decl
+          fName
+          (T.TReversibleFunction (T.TPrim T.TQubit) (T.TPrim T.TQubit))
+          [ T.FunClause
+              (T.PLeftExpr (T.PVar "_q"))
+              (T.ELeftExpr (T.PBuiltin b (T.PVar "_q")))
+          ]
 
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
