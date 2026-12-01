@@ -328,7 +328,7 @@ checkApply (CCtrl name) arg = do
 checkApply (CLift name) arg = do
   (inp, out) <- reversibleArrow name
   unless (hasBit inp || hasBit out) $
-    throwTC (FunctionArgumentTypeError "lift expects a bit type")
+    throwTC (FunctionArgumentTypeError "lift expects a bit type") -- TODO: Maybe remove this
   arg' <- checkLeftExpr (bitsToQubits inp) arg
   pure (bitsToQubits out, TypedAST.PLift name arg')
   where 

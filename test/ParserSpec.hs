@@ -30,6 +30,10 @@ tests =
         case parseProtoQfun "neg-qinit.qf" "f :: Qubit[1]\nf = qinit -1\n" of
           Left _ -> pure ()
           Right prog -> assertFailure ("expected parse error, got: " ++ show prog)
+    , testCase "let pattern 0 does not parse" $
+        case parseProtoQfun "let-lit.qf" "f :: Bit <-> Bit\nf b = let 0 = b in b\n" of
+          Left _ -> pure ()
+          Right prog -> assertFailure ("expected parse error, got: " ++ show prog)
     ]
 
 bellPairMeasureExpected :: Program
