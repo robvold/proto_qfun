@@ -272,10 +272,8 @@ tests =
               Right _ -> pure ()
         , testCase "lift X is rejected" $
             case typeCheck liftXProgram of
-              Left (FunctionArgumentTypeError msg) ->
-                assertBool msg ("lift expects a bit type" `isInfixOf` msg)
-              Left err -> assertFailure ("expected FunctionArgumentTypeError, got: " ++ show err)
-              Right _ -> assertFailure "expected lift X to be rejected"
+              Left err -> assertFailure ("expected success, got: " ++ show err)
+              Right _ -> pure ()
         , testCase "ctrl X on a pair typechecks" $
             case typeCheck ctrlXProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)

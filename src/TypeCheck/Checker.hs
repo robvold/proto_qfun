@@ -11,7 +11,6 @@ import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..))
 import qualified Data.Map as Map
 import Control.Monad.State
-import Control.Monad (unless)
 
 checkDecl :: Decl -> TC TypedAST.Decl
 checkDecl decl = do
@@ -327,8 +326,6 @@ checkApply (CCtrl name) arg = do
       throwTC (FunctionArgumentTypeError "ctrl expects a pair (q, x)")
 checkApply (CLift name) arg = do
   (inp, out) <- reversibleArrow name
-  unless (hasBit inp || hasBit out) $
-    throwTC (FunctionArgumentTypeError "lift expects a bit type") -- TODO: Maybe remove this
   arg' <- checkLeftExpr (bitsToQubits inp) arg
   pure (bitsToQubits out, TypedAST.PLift name arg')
   where 
@@ -336,11 +333,6 @@ checkApply (CLift name) arg = do
     bitsToQubits (TPrim t) = TPrim t
     bitsToQubits (TVec t n) = TVec (bitsToQubits t) n
     bitsToQubits (TTuple ts) = TTuple (map bitsToQubits ts)
-    hasBit (TPrim TBit) = True
-    hasBit (TPrim _) = False
-    hasBit (TVec t _) = hasBit t
-    hasBit (TTuple ts) = any hasBit ts
-
 
 
 -- Type-check a call
