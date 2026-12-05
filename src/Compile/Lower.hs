@@ -3,9 +3,10 @@ module Compile.Lower (
   compileExpr,
 ) where
 
-import Control.Monad (unless, when)
+import Control.Monad (unless, when, void)
 import Control.Monad.State (get, gets, modify, put)
 import qualified Data.Map as Map
+import Data.List (elemIndex)
 import Data.List (sort)
 import Compile.Error (CompileError (..))
 import Compile.Helpers (at1, cxAt, ccxAt, invertPerm)
@@ -25,6 +26,7 @@ import Compile.Monad
 import HQP.QOp.Syntax (QOp (..), Step (..), (>:))
 import qualified TypedAST as T
 import Types (Bit (..))
+import TypeCheck.Helpers (builtins)
 
 ------------------------------------------------------------------------
 -- Expressions
@@ -65,14 +67,44 @@ compileLeft decls lExpr = case lExpr of
     ws <- traverse (compileLeft decls) xs
     pure (VWires [w | VWires vs <- ws, w <- vs])
   T.PBuiltin b arg -> compileBuiltin decls b arg
-  T.PAppFunctionNoArg name -> compileAppNoArg decls name
+  T.PAppFunctionNoArg name -> callUserNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
+  T.PLift name arg -> compileApp decls name arg
+  T.PCtrl _ _ -> notSupportedYet "ctrl"
+  T.PUncall name arg -> do
+    let decls' = case Map.lookup name builtins of
+          Just (_, b) | b /= T.BMeas && b /= T.BMeasure ->
+            Map.insert name (builtinDecl name b) decls
+          _ -> decls
+    VWires argWs <- compileLeft decls' arg
+    saved <- gets csPending
+    stripPending
+    VWires wOrderFunc <- callUser decls' name (VWires argWs) --gets result order
+    restorePending saved
+    order <- wirePerm argWs wOrderFunc
+    let argInv = map (argWs !!) (invertPerm order)
+    stripPending
+    void $ callUser decls' name (VWires argInv) -- add gates to the state, ignore wire-order
+    ops <- gets csPending
+    restorePending saved
+    unless (null ops) $
+      emitGate (Adjoint (foldl1 (>:) ops))
+    pure (VWires argInv)
+    where
+      stripPending = modify $ \s -> s {csPending = []}
+      restorePending ops = modify $ \s -> s {csPending = ops}
+      wirePerm argWs got =
+        maybe (throwC (CompileBugError "uncall wires are not a permutation")) pure
+          (traverse (`elemIndex` argWs) got)
+      builtinDecl fName b = -- a dummy declaration for the builtin function
+        T.Decl
+          fName
+          (T.TReversibleFunction (T.TPrim T.TQubit) (T.TPrim T.TQubit))
+          [ T.FunClause
+              (T.PLeftExpr (T.PVar "_q"))
+              (T.ELeftExpr (T.PBuiltin b (T.PVar "_q")))
+          ]
 
-compileAppNoArg :: DeclMap -> T.Identifier -> Comp Value
-compileAppNoArg decls name =
-  case Map.lookup name decls of
-    Just d -> callUserNoArg decls d
-    Nothing -> throwC (UnknownFunctionError name)
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
 compileBuiltin decls b arg = case b of
@@ -129,10 +161,9 @@ compileBuiltin decls b arg = case b of
         _ -> throwC (InvalidOpError (name ++ " expects 3 qubit(s), got " ++ show (length ws)))
 
 compileApp :: DeclMap -> T.Identifier -> T.LeftExpr -> Comp Value
-compileApp decls name arg =
-  case Map.lookup name decls of
-    Just d -> callUser decls d arg
-    Nothing -> throwC (UnknownFunctionError name)
+compileApp decls name arg = do
+  argVal <- compileLeft decls arg
+  callUser decls name argVal
 
 
 withFreshEnv :: Comp a -> Comp a
@@ -143,26 +174,31 @@ withFreshEnv m = do
   modify $ \s -> s {csEnv = env0}
   pure result
 
-callUserNoArg :: DeclMap -> T.Decl -> Comp Value
-callUserNoArg decls decl = case T.declClauses decl of
-  [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
-    withFreshEnv $ compileExpr decls rhs
-  [T.FunClause {T.clauseParams = T.PLeftExpr _}] ->
-    throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument, got none")
-  _ ->
-    throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
+callUserNoArg :: DeclMap -> T.Identifier -> Comp Value
+callUserNoArg decls name = case Map.lookup name decls of  
+  Nothing -> throwC (UnknownFunctionError name)
+  Just decl -> case T.declClauses decl of
+    [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
+      withFreshEnv $ compileExpr decls rhs
+    [T.FunClause {T.clauseParams = T.PLeftExpr _}] ->
+      throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument, got none")
+    _ ->
+      throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
 
-callUser :: DeclMap -> T.Decl -> T.LeftExpr -> Comp Value
-callUser decls decl arg = case T.declClauses decl of
-  [T.FunClause {T.clauseParams = T.PLeftExpr pat, T.clauseRhs = rhs}] -> do
-    argVal <- compileLeft decls arg
-    withFreshEnv $ do
-      bindLeft pat argVal
-      compileExpr decls rhs
-  [T.FunClause {T.clauseParams = T.PNoArg}] ->
-    throwC (FunctionArityError (T.declIdentifier decl) "expected no arguments, got 1")
-  _ ->
-    throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
+callUser :: DeclMap -> T.Identifier -> Value -> Comp Value
+callUser decls name argVal =
+  case Map.lookup name decls of
+    Nothing -> throwC (UnknownFunctionError name)
+    Just decl -> case T.declClauses decl of
+      [T.FunClause {T.clauseParams = T.PLeftExpr pat, T.clauseRhs = rhs}] ->
+        withFreshEnv $ do
+          bindLeft pat argVal
+          compileExpr decls rhs
+      [T.FunClause {T.clauseParams = T.PNoArg}] ->
+        throwC (FunctionArityError name "expected no arguments, got 1")
+      _ ->
+        throwC (InvalidPatternError ("multi-clause or empty function: " ++ name))
+
 
 measureWires :: [Int] -> Comp Value
 measureWires ws = do

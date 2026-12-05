@@ -36,3 +36,4 @@ thesis/
 sat/*
 sat/
 !scripts/run_example_programs.sh
+.vscode/

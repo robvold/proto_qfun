@@ -11,6 +11,7 @@ import AST
     PrimType (..),
     Program (..),
     TypeExpr (..),
+    Callee (..),
     listLeftExpr,
     tupleLeftExpr,
   )
@@ -60,7 +61,10 @@ keywords =
     "in",
     "case",
     "of",
-    "qinit"
+    "qinit",
+    "uncall",
+    "ctrl",
+    "lift"
   ]
 
 possibleIdentifierChar :: Parser Char
@@ -139,68 +143,87 @@ pTypeAtomSimple = do
 -- Bracket lists [q0, q1] and cons x:xs desugar to the same AST
 -- Juxtaposition is always @PApply@
 
-pLeftExpr :: Parser LeftExpr
-pLeftExpr = makeExprParser pLeftAtom [[InfixR (PCons <$ lColonCons)]]
+-- | A let pattern. Same forms as a left-expression, except a bit literal.
+pLetPattern :: Parser LeftExpr
+pLetPattern = pLeftExpr' False
 
-pLeftAtom :: Parser LeftExpr
-pLeftAtom =
+pLeftExpr :: Parser LeftExpr
+pLeftExpr = pLeftExpr' True
+
+pLeftExpr' :: Bool -> Parser LeftExpr
+pLeftExpr' bits = makeExprParser (pLeftAtom bits) [[InfixR (PCons <$ lColonCons)]]
+
+
+pLeftAtom :: Bool -> Parser LeftExpr
+pLeftAtom includeBit =
   choice
-    [ pLeftList,
-      pBitLit,
+    [ pLeftList includeBit,
+      pBitLit includeBit,
       pQinit,
-      try pLeftApply,
+      try (pLeftApply includeBit),
       PName <$> lIdentifier,
-      pLeftParens
+      pLeftParens includeBit
     ]
 
-pLeftList :: Parser LeftExpr
-pLeftList =
+pLeftList :: Bool -> Parser LeftExpr
+pLeftList includeBit  =
   brackets $
     choice
       [ try $ do
-          e <- pLeftExpr
-          rest <- many (lSymbol "," *> pLeftExpr)
+          e <- pLeftExpr' includeBit
+          rest <- many (lSymbol "," *> pLeftExpr' includeBit)
           pure $ listLeftExpr (e : rest),
         pure PNil
       ]
 
-pBitLit :: Parser LeftExpr
-pBitLit = do
-  n <- try lDecimal
-  if n == 0 || n == 1
-    then pure (PBitLit n)
-    else fail "numbers are only allowed as the qinit size"
+pBitLit :: Bool -> Parser LeftExpr
+pBitLit shouldParseBit
+  | shouldParseBit = do
+      n <- try lDecimal
+      if n == 0 || n == 1
+        then pure (PBitLit n)
+        else fail "numbers are only allowed as the qinit size"
+  | otherwise = do
+      _ <- pBitLit True
+      fail "bit literal is not allowed in a let pattern"
 
 pQinit :: Parser LeftExpr
 pQinit = PQinit <$> (lKeyword "qinit" *> try lDecimal)
 
 
--- | Application / constructor args: list, literal, name, or parenthesized left-expr
--- (not bare cons, so @f x : xs@ is @(f x) : xs@).
-pLeftApply :: Parser LeftExpr
-pLeftApply = do
-  fn <- lIdentifier
-  horizontalSpace
-  arg <- pLeftAppArg
-  pure (PApply fn arg)
-
-pLeftAppArg :: Parser LeftExpr
-pLeftAppArg =
+pCallee :: Parser Callee
+pCallee =
   choice
-    [ pLeftList,
-      pBitLit,
+    [ CUncall <$> (lKeyword "uncall" *> lIdentifier)
+    , CCtrl <$> (lKeyword "ctrl" *> lIdentifier)
+    , CLift <$> (lKeyword "lift" *> lIdentifier)
+    , CName <$> lIdentifier
+    ]
+
+pLeftApply :: Bool -> Parser LeftExpr
+pLeftApply includeBit = do
+  callee <- pCallee
+  horizontalSpace
+  arg <- pLeftAppArg includeBit
+  pure (PApply callee arg)
+
+pLeftAppArg :: Bool -> Parser LeftExpr
+pLeftAppArg includeBit =
+  choice
+    [ pLeftList includeBit,
+      pBitLit includeBit,
       pQinit,
       PName <$> lIdentifier,
-      pLeftParens
+      pLeftParens includeBit
     ]
 
 -- | Parentheses: grouping stripped, or tuple @(a, b)@.
-pLeftParens :: Parser LeftExpr
-pLeftParens =
+pLeftParens :: Bool -> Parser LeftExpr
+pLeftParens includeBit =
   try $
     parens $ do
-      e <- pLeftExpr
-      rest <- many (try (lSymbol "," *> pLeftExpr))
+      e <- pLeftExpr' includeBit
+      rest <- many (try (lSymbol "," *> pLeftExpr' includeBit))
       case rest of
         [] -> pure e
         _ -> pure (tupleLeftExpr (e : rest))
@@ -230,7 +253,6 @@ pExprCase =
     <$> (lKeyword "case" *> pExpr)
     <*> (lKeyword "of" *> spaceOrLineComment *> pCaseArms)
 
--- TODO: Merg this into pExprLet
 pLetBindings :: Parser [(LeftExpr, Expr)]
 pLetBindings =
   some $
@@ -238,9 +260,8 @@ pLetBindings =
       do
         spaceOrLineComment
         notFollowedBy (lKeyword "in")
-        (,) <$> pLeftExpr <*> (lSymbol "=" *> spaceOrLineComment *> pExpr)
+        (,) <$> pLetPattern <*> (lSymbol "=" *> spaceOrLineComment *> pExpr)
 
--- TODO: Merg this into pExprCase
 pCaseArms :: Parser [(LeftExpr, Expr)]
 pCaseArms =
   some $

@@ -179,7 +179,7 @@ vecSlots _ _ = Nothing
 
 checkResults :: [Expr] -> TC [Expr]
 checkResults rhss = do
-  reduced <- traverse (reduceExpr []) rhss
+  reduced <- traverse reduceExpr rhss
   mapM_ expand reduced
   pure reduced
 
@@ -203,7 +203,7 @@ expand (ELetExpr (pat, rhs) body) = do
 
 expandSubst :: Pattern -> Expr -> LeftExpr -> TC [LeftExpr]
 expandSubst (PLeftExpr p) body le = do
-  reduced <- reduceExpr [] (applySimul (bind p le) body)
+  reduced <- reduceExpr (applySimul (bind p le) body)
   expand reduced
 expandSubst PNoArg body _ = expand body
 
@@ -253,43 +253,44 @@ compatible as bs = and (zipWith ok as bs)
 -- Reduction:
 -------------
 
-reduceExpr :: Seen -> Expr -> TC Expr
-reduceExpr seen (ELeftExpr le) = ELeftExpr <$> reduceLeft seen le
-reduceExpr seen (ELetExpr (pat, rhs) body) = do
-  rhs' <- reduceExpr seen rhs
+reduceExpr :: Expr -> TC Expr
+reduceExpr (ELeftExpr le) = ELeftExpr <$> reduceLeft le
+reduceExpr (ELetExpr (pat, rhs) body) = do
+  rhs' <- reduceExpr rhs
   case (pat, rhs') of
     (PLeftExpr p, ELeftExpr le)
       | Just bindings <- matchLeft p le ->
-          reduceExpr seen (applyBinds bindings body)
+          reduceExpr (applyBinds bindings body)
     _ -> do
-      body' <- reduceExpr seen body
+      body' <- reduceExpr body
       pure (ELetExpr (pat, rhs') body')
-reduceExpr seen (ECase scrut arms) = do
-  scrut' <- reduceExpr seen scrut
+reduceExpr (ECase scrut arms) = do
+  scrut' <- reduceExpr scrut
   case scrut' of
     ELeftExpr le
       | Just leaf <- matchingArm le arms ->
-          reduceExpr seen leaf
-    _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr seen leaf) arms
+          reduceExpr leaf
+    _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr leaf) arms
 
-reduceLeft :: Seen -> LeftExpr -> TC LeftExpr
-reduceLeft seen (PBuiltin b arg) = PBuiltin b <$> reduceLeft seen arg
-reduceLeft seen (PAppFunction name arg) = do
-  arg' <- reduceLeft seen arg
+
+reduceLeft :: LeftExpr -> TC LeftExpr
+reduceLeft (PBuiltin b arg) = PBuiltin b <$> reduceLeft arg
+reduceLeft (PAppFunction name arg) = do
+  arg' <- reduceLeft arg
   clauses <- gets (M.lookup name . definedClauses)
   case matchingClause arg' =<< clauses of
-    Just (binds, rhs)
-      | (name, arg') `notElem` seen -> do
-          reduced <- reduceExpr ((name, arg') : seen) (applyBinds binds rhs)
+    Just (binds, rhs) -> do
+          reduced <- reduceExpr (applyBinds binds rhs)
           case reduced of
             ELeftExpr le -> pure le
             _ -> pure (PAppFunction name arg') -- Application that cannot be reduced further
     _ -> pure (PAppFunction name arg')
-reduceLeft seen (PCons a b) = PCons <$> reduceLeft seen a <*> reduceLeft seen b
-reduceLeft seen (PTuple es) = PTuple <$> traverse (reduceLeft seen) es
-reduceLeft _ other = pure other
-
-type Seen = [(Identifier, LeftExpr)]
+reduceLeft (PCons a b) = PCons <$> reduceLeft a <*> reduceLeft b
+reduceLeft (PTuple es) = PTuple <$> traverse (reduceLeft) es
+reduceLeft (PUncall name arg) = PUncall name <$> reduceLeft arg
+reduceLeft (PCtrl name arg) = PCtrl name <$> reduceLeft arg
+reduceLeft (PLift name arg) = PLift name <$> reduceLeft arg
+reduceLeft other = pure other
 
 matchingClause :: LeftExpr -> [FunClause] -> Maybe ([(Identifier, LeftExpr)], Expr)
 matchingClause _ [] = Nothing
@@ -346,6 +347,9 @@ substLeft name le (PCons a b) = PCons (substLeft name le a) (substLeft name le b
 substLeft name le (PTuple es) = PTuple (map (substLeft name le) es)
 substLeft name le (PAppFunction f a) = PAppFunction f (substLeft name le a)
 substLeft name le (PBuiltin b a) = PBuiltin b (substLeft name le a)
+substLeft name le (PUncall f a) = PUncall f (substLeft name le a)
+substLeft name le (PCtrl f a) = PCtrl f (substLeft name le a)
+substLeft name le (PLift f a) = PLift f (substLeft name le a)
 substLeft _ _ other = other
 
 patBinds :: Identifier -> Pattern -> Bool

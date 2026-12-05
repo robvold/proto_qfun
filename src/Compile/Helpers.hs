@@ -3,6 +3,7 @@ module Compile.Helpers (
   at1,
   cxAt,
   ccxAt,
+  controlled,
   invertPerm,
 ) where
 

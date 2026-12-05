@@ -30,6 +30,10 @@ tests =
         case parseProtoQfun "neg-qinit.qf" "f :: Qubit[1]\nf = qinit -1\n" of
           Left _ -> pure ()
           Right prog -> assertFailure ("expected parse error, got: " ++ show prog)
+    , testCase "let pattern 0 does not parse" $
+        case parseProtoQfun "let-lit.qf" "f :: Bit <-> Bit\nf b = let 0 = b in b\n" of
+          Left _ -> pure ()
+          Right prog -> assertFailure ("expected parse error, got: " ++ show prog)
     ]
 
 bellPairMeasureExpected :: Program
@@ -57,13 +61,13 @@ bellPairMeasureExpected =
                         , ELeftExpr (PQinit 2)
                         )
                       , ( PName "q0'"
-                        , ELeftExpr (PApply "H" (PName "q0"))
+                        , ELeftExpr (PApply (CName "H") (PName "q0"))
                         )
                       , ( PName "q'"
-                        , ELeftExpr (PApply "CNOT" (PCons (PName "q0'") (PCons (PName "q1") PNil)))
+                        , ELeftExpr (PApply (CName "CNOT") (PCons (PName "q0'") (PCons (PName "q1") PNil)))
                         )
                       ]
-                      (ELeftExpr (PApply "measure" (PName "q'")))
+                      (ELeftExpr (PApply (CName "measure") (PName "q'")))
                 }
             ]
         }
@@ -81,7 +85,7 @@ entanglementExpected =
                 , clauseRhs =
                     ELeftExpr
                       ( PApply
-                          "createGHZ"
+                          (CName "createGHZ")
                           (PQinit 2)
                       )
                 }
@@ -96,10 +100,10 @@ entanglementExpected =
                 , clauseRhs =
                     ELet
                       [ ( PName "q0'"
-                        , ELeftExpr (PApply "H" (PName "q0"))
+                        , ELeftExpr (PApply (CName "H") (PName "q0"))
                         )
                       ]
-                      (ELeftExpr (PApply "CNOT" (PCons (PName "q0'") (PCons (PName "q1") PNil))))
+                      (ELeftExpr (PApply (CName "CNOT") (PCons (PName "q0'") (PCons (PName "q1") PNil))))
                 }
             ]
         }
