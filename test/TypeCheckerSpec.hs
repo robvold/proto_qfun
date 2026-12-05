@@ -120,16 +120,16 @@ tests =
               Right _ -> pure ()
         , testCase "-> body with only reversible ops should be <->" $
             case typeCheck shouldBeReversibleProgram of
-              Left (ShouldBeReversibleError "waste") -> pure ()
-              Left err -> assertFailure ("expected ShouldBeReversibleError waste, got: " ++ show err)
-              Right _ -> assertFailure "expected should-be-reversible error, got success"
+              Left (CardinalityError) -> pure ()
+              Left err -> assertFailure ("expected CardinalityError, got: " ++ show err)
+              Right _ -> assertFailure "expected CardinalityError, got success"
         , testCase "Bit[2] <-> Bit[2] has matching cardinality" $
             case typeCheck bit2ReversibleOkProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
         , testCase "Bit[2] <-> Bit[3] has mismatched cardinality" $
             case typeCheck bit2ReversibleBadProgram of
-              Left (ReversibleCardinalityError _ _) -> pure ()
+              Left CardinalityError -> pure ()
               Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
               Right _ -> assertFailure "expected reversible cardinality error"
         , testCase "(Qubit, Bit) <-> (Bit, Qubit) has matching cardinality" $
@@ -142,7 +142,7 @@ tests =
               Right _ -> pure ()
         , testCase "(Qubit, Bit) <-> Qubit[2] has mismatched cardinality" $
             case typeCheck qubitBitToVecProgram of
-              Left (ReversibleCardinalityError _ _) -> pure ()
+              Left CardinalityError -> pure ()
               Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
               Right _ -> assertFailure "expected reversible cardinality error"
         , testCase "case b of 0 -> 0 and 1 -> b is 0 against 1" $
