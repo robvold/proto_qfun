@@ -19,28 +19,29 @@ checkLinearity (T.Program decls) =
 
 checkDeclLin :: T.Decl -> TC ()
 checkDeclLin decl = do
-  let name = T.declIdentifier decl
   let isRev = isReversible (T.declType decl)
   modify $ \s -> s {inReversibleContext = isRev}
-  checkReversibleCardinality (T.declType decl) -- Only checks for reversible functions.
-  mapM_ (checkClauseLin name) (T.declClauses decl) -- Checks linear use of variables in all types of functions
+  let equalCard = checkCardinality (T.declType decl)
+  when ((not equalCard) and isRev) $
+    throwTC (ReversibleCardinalityError)
+  mapM_ checkClauseLin (T.declClauses decl)
   where
     isReversible (T.TReversibleFunction _ _) = True
     isReversible _ = False
 
 
-checkClauseLin :: T.Identifier -> T.FunClause -> TC ()
-checkClauseLin name clause = do
+checkClauseLin :: T.FunClause -> TC ()
+checkClauseLin clause = do
   resetLiveState
-  modify $ \s -> s {usedNonReversible = False}
+--  modify $ \s -> s {usedNonReversible = False}
   bindPattern (T.clauseParams clause)
   checkExpr (T.clauseRhs clause)
   assertNoUnused -- Checks that all live variables are used.
-    -- Checks that at least one non-reversible function is used in a non-reversible context.
-  isRev <- gets inReversibleContext
-  usedNonReversible <- gets usedNonReversible
-  when (not isRev && not usedNonReversible) $
-      throwTC (ShouldBeReversibleError name)
+  --   -- Checks that at least one non-reversible function is used in a non-reversible context.
+  -- isRev <- gets inReversibleContext
+  -- usedNonReversible <- gets usedNonReversible
+  -- when (not isRev && not usedNonReversible) $
+  --     throwTC (ShouldBeReversibleError name)
   
   
 
@@ -222,12 +223,13 @@ data QuantumFactor
   | HilbertSpace Integer
   deriving (Show, Eq)
 
--- <-> signatures: input and output must span the same space size.
-checkReversibleCardinality :: T.FunctionTypeExpression -> TC ()
-checkReversibleCardinality (T.TReversibleFunction inp out) =
-  unless (cardinality inp == cardinality out) $
-    throwTC (ReversibleCardinalityError (show inp) (show out))
-checkReversibleCardinality _ = pure ()
+-- Same input output cardinality -> True, otherwise False.
+checkCardinality :: T.FunctionTypeExpression -> Bool
+checkCardinality (T.TReversibleFunction inp out) =
+  cardinality inp == cardinality out
+checkCardinality (T.TNonReversibleFunction inp out) =
+  cardinality inp == cardinality out
+checkCardinality _ = False
 
 cardinality :: T.TypeExpr -> SpaceSize
 cardinality (T.TPrim T.TBit) = Factors (Discrete 2) NoQuantum

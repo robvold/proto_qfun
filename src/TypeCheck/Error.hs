@@ -28,7 +28,7 @@ data TypeError
   | InvalidPatternError String
   | ReversibleCallError Identifier
   | ShouldBeReversibleError Identifier
-  | ReversibleCardinalityError String String
+  | CardinalityError
   | ReservedNameError Identifier
   | InexhaustiveArms
   | OverlappingArms
@@ -73,11 +73,8 @@ instance Show TypeError where
     "reversible function cannot call non-reversible function: " ++ name
   show (ShouldBeReversibleError name) =
     "function " ++ name ++ " only uses reversible operations and is therfore a reversible function, declare it with <-> instead"
-  show (ReversibleCardinalityError inp out) =
-    "reversible function input/output must span the same space size: "
-      ++ inp
-      ++ " vs "
-      ++ out
+  show CardinalityError =
+    "function does not have the correct input/output cardinality for its function type"
   show (ReservedNameError name) =
     "declaration name conflicts with builtin: " ++ name
   show InexhaustiveArms =
