@@ -81,7 +81,7 @@ assertNoUnused = do
 
 
 --------------------------------------------------------------------------------
--- Bind patterns (names only)
+-- Bind patterns
 --------------------------------------------------------------------------------
 
 bindPattern :: T.Pattern -> TC ()
@@ -111,7 +111,7 @@ bindLeft (T.PLift _ _) =
 
 
 --------------------------------------------------------------------------------
--- Walk expressions / left-expressions (consume on PVar)
+-- Walk expressions
 --------------------------------------------------------------------------------
 
 checkExpr :: T.Expr -> TC ()
@@ -175,7 +175,6 @@ checkLeft (T.PLift _ arg) = checkLeft arg
 -- Cardinality (for <-> functions)
 --------------------------------------------------------------------------------
 
--- One classical factor and one quantum factor.
 data SpaceSize = Factors ClassicalFactor QuantumFactor
   deriving (Show, Eq)
 

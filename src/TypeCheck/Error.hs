@@ -26,8 +26,6 @@ data TypeError
   | FunctionArityError Identifier FunctionArity FunctionArity
   | CannotSynthesizeError String
   | InvalidPatternError String
-  | ReversibleCallError Identifier
-  | ShouldBeReversibleError Identifier
   | CardinalityError
   | ReservedNameError Identifier
   | InexhaustiveArms
@@ -69,10 +67,6 @@ instance Show TypeError where
     "cannot synthesize type: " ++ message
   show (InvalidPatternError message) =
     "invalid pattern: " ++ message
-  show (ReversibleCallError name) =
-    "reversible function cannot call non-reversible function: " ++ name
-  show (ShouldBeReversibleError name) =
-    "function " ++ name ++ " only uses reversible operations and is therfore a reversible function, declare it with <-> instead"
   show CardinalityError =
     "function does not have the correct input/output cardinality for its function type"
   show (ReservedNameError name) =
