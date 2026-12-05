@@ -122,7 +122,7 @@ tests =
             case typeCheck shouldBeReversibleProgram of
               Left (ShouldBeReversibleError "waste") -> pure ()
               Left err -> assertFailure ("expected ShouldBeReversibleError waste, got: " ++ show err)
-              Right _ -> assertFailure "expected should-be-reversible error"
+              Right _ -> assertFailure "expected should-be-reversible error, got success"
         , testCase "Bit[2] <-> Bit[2] has matching cardinality" $
             case typeCheck bit2ReversibleOkProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
