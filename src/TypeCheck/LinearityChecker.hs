@@ -3,11 +3,8 @@ module TypeCheck.LinearityChecker (
 ) where
 
 import qualified TypedAST as T
-import AST (FunctionTypeExpression (..))
 import TypeCheck.Error (TypeError (..))
-import TypeCheck.Helpers (builtins)  
 import TypeCheck.Monad (TCState (..), TC, throwTC)
-import qualified Data.Map as Map
 import Control.Monad (when, unless)
 import Control.Monad.State (gets, modify)
 import Data.List (sort, (\\))
@@ -19,29 +16,24 @@ checkLinearity (T.Program decls) =
 
 checkDeclLin :: T.Decl -> TC ()
 checkDeclLin decl = do
-  let name = T.declIdentifier decl
   let isRev = isReversible (T.declType decl)
-  modify $ \s -> s {inReversibleContext = isRev}
-  checkReversibleCardinality (T.declType decl) -- Only checks for reversible functions.
-  mapM_ (checkClauseLin name) (T.declClauses decl) -- Checks linear use of variables in all types of functions
+  let equalCard = checkCardinality (T.declType decl)
+  when (not equalCard && isRev) $
+    throwTC (CardinalityError)
+  when (equalCard && not isRev) $
+    throwTC (CardinalityError)
+  mapM_ checkClauseLin (T.declClauses decl)
   where
     isReversible (T.TReversibleFunction _ _) = True
     isReversible _ = False
 
 
-checkClauseLin :: T.Identifier -> T.FunClause -> TC ()
-checkClauseLin name clause = do
+checkClauseLin :: T.FunClause -> TC ()
+checkClauseLin clause = do
   resetLiveState
-  modify $ \s -> s {usedNonReversible = False}
   bindPattern (T.clauseParams clause)
   checkExpr (T.clauseRhs clause)
   assertNoUnused -- Checks that all live variables are used.
-    -- Checks that at least one non-reversible function is used in a non-reversible context.
-  isRev <- gets inReversibleContext
-  usedNonReversible <- gets usedNonReversible
-  when (not isRev && not usedNonReversible) $
-      throwTC (ShouldBeReversibleError name)
-  
   
 
 resetLiveState :: TC ()
@@ -85,31 +77,10 @@ assertNoUnused = do
   unless (null lives) $
     throwTC (UnusedLinearVariablesError lives)
 
--- True if name is a known non-reversible function (user decl or builtin).
-isNonReversibleFunction :: T.Identifier -> TC Bool
-isNonReversibleFunction "qinit" = pure True
-isNonReversibleFunction name = do
-  decls <- gets declerations
-  case Map.lookup name decls `orElse` fmap fst (Map.lookup name builtins) of
-    Just (TReversibleFunction _ _) -> pure False
-    Just _ -> pure True
-    Nothing -> throwTC (UnknownFunctionError name)
-  where
-    orElse (Just x) _ = Just x
-    orElse Nothing y = y
 
--- In a <-> body, reject non-reversible calls.
--- In a -> body, record that a non-reversible calls was used (for should-be-<-> check).
-checkCall :: T.Identifier -> TC ()
-checkCall name = do
-  nonRev <- isNonReversibleFunction name
-  rev <- gets inReversibleContext
-  if rev
-    then when nonRev $ throwTC (ReversibleCallError name)
-    else when nonRev $ modify (\s -> s { usedNonReversible = True })
 
 --------------------------------------------------------------------------------
--- Bind patterns (names only)
+-- Bind patterns
 --------------------------------------------------------------------------------
 
 bindPattern :: T.Pattern -> TC ()
@@ -139,7 +110,7 @@ bindLeft (T.PLift _ _) =
 
 
 --------------------------------------------------------------------------------
--- Walk expressions / left-expressions (consume on PVar)
+-- Walk expressions
 --------------------------------------------------------------------------------
 
 checkExpr :: T.Expr -> TC ()
@@ -181,6 +152,7 @@ checkCaseArm liveBefore killedBefore bitsBefore (pat, body) = do
   when (bits > bitsBefore) $ throwTC (UnusedLinearBitsError (bits - bitsBefore))
   pure (sort lives, bits)
 
+
 checkLeft :: T.LeftExpr -> TC ()
 checkLeft (T.PVar name) = useVar name
 checkLeft (T.PCons h t) = checkLeft h >> checkLeft t
@@ -190,25 +162,18 @@ checkLeft (T.PDataType (T.LitBit _)) = do
   n <- gets bitCount
   when (n < 1) $ throwTC (UnusedLinearBitsError n)
   modify (\s -> s { bitCount = n - 1 })
-checkLeft (T.PAppFunction name arg) = do
-  checkCall name
-  checkLeft arg
-checkLeft (T.PBuiltin b arg) = do
-  checkCall (show b)
-  checkLeft arg
-checkLeft (T.PAppFunctionNoArg name) =
-  checkCall name
-checkLeft (T.PQinit _) =
-  checkCall "qinit"
-checkLeft (T.PUncall name arg) = checkCall name >> checkLeft arg
-checkLeft (T.PCtrl name arg) = checkCall name >> checkLeft arg
-checkLeft (T.PLift name arg) = checkCall name >> checkLeft arg
+checkLeft (T.PAppFunction _ arg) = checkLeft arg
+checkLeft (T.PBuiltin _ arg) = checkLeft arg 
+checkLeft (T.PAppFunctionNoArg _) = pure ()
+checkLeft (T.PQinit _) = pure ()
+checkLeft (T.PUncall _ arg) = checkLeft arg
+checkLeft (T.PCtrl _ arg) = checkLeft arg
+checkLeft (T.PLift _ arg) = checkLeft arg
 
 --------------------------------------------------------------------------------
--- Cardinality (for <-> functions)
+-- Cardinality
 --------------------------------------------------------------------------------
 
--- One classical factor and one quantum factor.
 data SpaceSize = Factors ClassicalFactor QuantumFactor
   deriving (Show, Eq)
 
@@ -222,12 +187,13 @@ data QuantumFactor
   | HilbertSpace Integer
   deriving (Show, Eq)
 
--- <-> signatures: input and output must span the same space size.
-checkReversibleCardinality :: T.FunctionTypeExpression -> TC ()
-checkReversibleCardinality (T.TReversibleFunction inp out) =
-  unless (cardinality inp == cardinality out) $
-    throwTC (ReversibleCardinalityError (show inp) (show out))
-checkReversibleCardinality _ = pure ()
+-- Same input output cardinality -> True, otherwise False.
+checkCardinality :: T.FunctionTypeExpression -> Bool
+checkCardinality (T.TReversibleFunction inp out) =
+  cardinality inp == cardinality out
+checkCardinality (T.TNonReversibleFunction inp out) =
+  cardinality inp == cardinality out
+checkCardinality _ = False
 
 cardinality :: T.TypeExpr -> SpaceSize
 cardinality (T.TPrim T.TBit) = Factors (Discrete 2) NoQuantum
