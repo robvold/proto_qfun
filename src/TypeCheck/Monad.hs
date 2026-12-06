@@ -17,8 +17,6 @@ data TCState = TCState {
     liveVar :: [Identifier], 
     killedVar :: [Identifier], 
     bitCount :: Int,
-    inReversibleContext :: Bool, -- True while checking a <-> function body
-    usedNonReversible :: Bool, -- True if a -> body called a non-reversible function
     definedClauses :: Map.Map Identifier [TypedAST.FunClause] -- Used to check for case coverage
 }
 
@@ -32,8 +30,6 @@ runTC m = evalStateT m (TCState {
     liveVar = [],
     killedVar = [],
     bitCount = 0,
-    inReversibleContext = False,
-    usedNonReversible = False,
     definedClauses = mempty
   })
 

@@ -17,7 +17,6 @@ checkLinearity (T.Program decls) =
 checkDeclLin :: T.Decl -> TC ()
 checkDeclLin decl = do
   let isRev = isReversible (T.declType decl)
-  modify $ \s -> s {inReversibleContext = isRev}
   let equalCard = checkCardinality (T.declType decl)
   when (not equalCard && isRev) $
     throwTC (CardinalityError)
@@ -172,7 +171,7 @@ checkLeft (T.PCtrl _ arg) = checkLeft arg
 checkLeft (T.PLift _ arg) = checkLeft arg
 
 --------------------------------------------------------------------------------
--- Cardinality (for <-> functions)
+-- Cardinality
 --------------------------------------------------------------------------------
 
 data SpaceSize = Factors ClassicalFactor QuantumFactor
