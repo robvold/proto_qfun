@@ -130,8 +130,8 @@ tests =
         , testCase "Bit[2] <-> Bit[3] has mismatched cardinality" $
             case typeCheck bit2ReversibleBadProgram of
               Left CardinalityError -> pure ()
-              Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
-              Right _ -> assertFailure "expected reversible cardinality error"
+              Left err -> assertFailure ("expected CardinalityError, got: " ++ show err)
+              Right _ -> assertFailure "expected CardinalityError, got success"
         , testCase "(Qubit, Bit) <-> (Bit, Qubit) has matching cardinality" $
             case typeCheck qubitBitSwapProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
@@ -143,8 +143,8 @@ tests =
         , testCase "(Qubit, Bit) <-> Qubit[2] has mismatched cardinality" $
             case typeCheck qubitBitToVecProgram of
               Left CardinalityError -> pure ()
-              Left err -> assertFailure ("expected ReversibleCardinalityError, got: " ++ show err)
-              Right _ -> assertFailure "expected reversible cardinality error"
+              Left err -> assertFailure ("expected CardinalityError, got: " ++ show err)
+              Right _ -> assertFailure "expected CardinalityError, got success"
         , testCase "case b of 0 -> 0 and 1 -> b is 0 against 1" $
             case typeCheck caseZeroAgainstOneDecl of
               Left (MultipleVariableUseError _) -> pure ()
