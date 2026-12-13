@@ -65,6 +65,9 @@ library
       Compile.Helpers
       Compile.Lower
       Compile.Eval
+      Normalize.Error
+      Normalize.Monad
+      Normalize.Normalizer
       Parser
       Types
       TypedAST
