@@ -18,16 +18,10 @@ import Data.List (transpose)
 
 checkDeclCoverage :: Decl -> TC Decl
 checkDeclCoverage decl = do
-  let clauses = declClauses decl
-      patternList = map clauseParams clauses
-      inType = inputType (declType decl)
-  checkPatternCoverage inType patternList
-  let merged = [clausesToCase clauses]
-      rhsList = map clauseRhs merged
-  rhss' <- checkResults rhsList
-  pure decl { declClauses = zipWith setRhs merged rhss' }
-  where
-    setRhs clause rhs = clause { clauseRhs = rhs }
+  let inType = inputType (declType decl)
+  checkPatternCoverage inType [declParam decl]
+  rhs' <- checkResult (declRhs decl)
+  pure decl { declRhs = rhs' }
 
 
 checkPatternCoverage :: Maybe TypeExpr -> [Pattern] -> TC ()
@@ -37,20 +31,6 @@ checkPatternCoverage mInput pats =
 --------------------------------------------------------------------------------
 -- Helper functions
 --------------------------------------------------------------------------------
-
--- One argument clause per function. The patterns become the arms of a case on the argument.
-clausesToCase :: [FunClause] -> FunClause
-clausesToCase clauses
-  | length clauses > 1 = 
-    case traverse clauseArm clauses of
-      Just arms -> FunClause (PLeftExpr (PVar argName)) (ECase (ELeftExpr (PVar argName)) arms)
-      Nothing -> clauses !! 0
-  | otherwise = clauses !! 0
-  where
-    argName = "#" -- not a source identifier, so it cannot clash with a name in an arm
-    clauseArm (FunClause (PLeftExpr pat) rhs) = Just (pat, rhs)
-    clauseArm _ = Nothing
-
 
 inputType :: FunctionTypeExpression -> Maybe TypeExpr
 inputType (TReversibleFunction t _) = Just t
@@ -181,10 +161,10 @@ vecSlots _ _ = Nothing
 -- Exhaustive and orthogonality checking of RHS/expression coverage
 --------------------------------------------------------------------------------
 
-checkResults :: [Expr] -> TC [Expr]
-checkResults rhss = do
-  reduced <- traverse reduceExpr rhss
-  mapM_ expand reduced
+checkResult :: Expr -> TC Expr
+checkResult rhs = do
+  reduced <- reduceExpr rhs
+  _ <- expand reduced
   pure reduced
 
 --------------------------
@@ -194,11 +174,13 @@ checkResults rhss = do
 -- Expands expression to every value it can produce
 expand :: Expr -> TC [LeftExpr]
 expand (ELeftExpr le) = pure [le]
-expand (ECase scrut arms) = do
+expand (ECase scrut arm0 arm1) = do
   _ <- expand scrut
-  armLeaves <- traverse (expand . snd) arms
-  checkLeaves (concat armLeaves)
-  pure (concat armLeaves)
+  leaves0 <- expand arm0
+  leaves1 <- expand arm1
+  let allLeaves = leaves0 ++ leaves1
+  checkLeaves allLeaves
+  pure allLeaves
 expand (ELetExpr (pat, rhs) body) = do
   rhsLeaves <- expand rhs
   outs <- fmap concat $ traverse (expandSubst pat body) rhsLeaves
@@ -268,21 +250,20 @@ reduceExpr (ELetExpr (pat, rhs) body) = do
     _ -> do
       body' <- reduceExpr body
       pure (ELetExpr (pat, rhs') body')
-reduceExpr (ECase scrut arms) = do
+reduceExpr (ECase scrut arm0 arm1) = do
   scrut' <- reduceExpr scrut
   case scrut' of
-    ELeftExpr le
-      | Just leaf <- matchingArm le arms ->
-          reduceExpr leaf
-    _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr leaf) arms
+    ELeftExpr (PDataType (LitBit (Bit False))) -> reduceExpr arm0
+    ELeftExpr (PDataType (LitBit (Bit True)))  -> reduceExpr arm1
+    _ -> ECase scrut' <$> reduceExpr arm0 <*> reduceExpr arm1
 
 
 reduceLeft :: LeftExpr -> TC LeftExpr
 reduceLeft (PBuiltin b arg) = PBuiltin b <$> reduceLeft arg
 reduceLeft (PAppFunction name arg) = do
   arg' <- reduceLeft arg
-  clauses <- gets (M.lookup name . definedClauses)
-  case matchingClause arg' =<< clauses of
+  clause <- gets (M.lookup name . definedClauses)
+  case matchingClause arg' =<< clause of
     Just (binds, rhs) -> do
           reduced <- reduceExpr (applyBinds binds rhs)
           case reduced of
@@ -296,27 +277,10 @@ reduceLeft (PCtrl name arg) = PCtrl name <$> reduceLeft arg
 reduceLeft (PLift name arg) = PLift name <$> reduceLeft arg
 reduceLeft other = pure other
 
-matchingClause :: LeftExpr -> [FunClause] -> Maybe ([(Identifier, LeftExpr)], Expr)
-matchingClause _ [] = Nothing
-matchingClause arg ((FunClause (PLeftExpr pat) rhs) : rest) =
-  case matchLeft pat arg of
-    Just bindings -> Just (bindings, rhs)
-    Nothing    -> matchingClause arg rest
-matchingClause arg (_ : rest) = matchingClause arg rest
-
-matchingArm :: LeftExpr -> [(LeftExpr, Expr)] -> Maybe Expr
-matchingArm scrutinee arms = do
-  bits <- concreteBits scrutinee
-  case [leaf | (pat, leaf) <- arms, concreteBits pat == Just bits] of
-    [leaf] -> Just leaf
-    _ -> Nothing
-
-concreteBits :: LeftExpr -> Maybe [Bool]
-concreteBits (PDataType (LitBit (Bit b))) = Just [b]
-concreteBits PNil = Just []
-concreteBits (PCons a b) = (++) <$> concreteBits a <*> concreteBits b
-concreteBits (PTuple es) = concat <$> traverse concreteBits es
-concreteBits _ = Nothing
+matchingClause :: LeftExpr -> (Pattern, Expr) -> Maybe ([(Identifier, LeftExpr)], Expr)
+matchingClause arg (PLeftExpr pat, rhs) =
+  fmap (, rhs) (matchLeft pat arg)
+matchingClause _ (PNoArg, _) = Nothing
 
 matchLeft :: LeftExpr -> LeftExpr -> Maybe [(Identifier, LeftExpr)]
 matchLeft (PVar x) arg = Just [(x, arg)]
@@ -336,12 +300,8 @@ substExpr name le (ELeftExpr e) = ELeftExpr (substLeft name le e)
 substExpr name le (ELetExpr (pat, rhs) body) =
   let body' = if patBinds name pat then body else substExpr name le body
   in ELetExpr (pat, substExpr name le rhs) body'
-substExpr name le (ECase scrut arms) =
-  ECase (substExpr name le scrut) (map substArm arms)
-  where
-    substArm (pat, leaf)
-      | leftBinds name pat = (pat, leaf)
-      | otherwise = (pat, substExpr name le leaf)
+substExpr name le (ECase scrut arm0 arm1) =
+  ECase (substExpr name le scrut) (substExpr name le arm0) (substExpr name le arm1)
 
 substLeft :: Identifier -> LeftExpr -> LeftExpr -> LeftExpr
 substLeft name le (PVar y)

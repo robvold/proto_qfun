@@ -22,17 +22,17 @@ checkDeclLin decl = do
     throwTC (CardinalityError)
   when (equalCard && not isRev) $
     throwTC (CardinalityError)
-  mapM_ checkClauseLin (T.declClauses decl)
+  checkClauseLin (T.declParam decl) (T.declRhs decl)
   where
     isReversible (T.TReversibleFunction _ _) = True
     isReversible _ = False
 
 
-checkClauseLin :: T.FunClause -> TC ()
-checkClauseLin clause = do
+checkClauseLin :: T.Pattern -> T.Expr -> TC ()
+checkClauseLin param rhs = do
   resetLiveState
-  bindPattern (T.clauseParams clause)
-  checkExpr (T.clauseRhs clause)
+  bindPattern param
+  checkExpr rhs
   assertNoUnused -- Checks that all live variables are used.
   
 
@@ -120,30 +120,27 @@ checkExpr (T.ELetExpr (pat, rhs) body) = do
   checkExpr rhs
   bindPattern pat
   checkExpr body
-checkExpr (T.ECase scrut arms) = do
+checkExpr (T.ECase scrut arm0 arm1) = do
   checkExpr scrut
   liveAfter   <- gets liveVar
   killedAfter <- gets killedVar
   bitsAfter   <- gets bitCount
-  results <- mapM (checkCaseArm liveAfter killedAfter bitsAfter) arms
-  case results of
-    [] -> pure ()  -- EmptyCaseError is raised earlier, in Checker
-    (lives0, bits0) : rest -> do
-      when (any ((/= lives0) . fst) rest) $
-        throwTC (LinearityError "case arms consume different variables")
-      when (any ((/= bits0) . snd) rest) $
-        throwTC (LinearityError "case arms write back different numbers of bit literals")
-      modify $ \s -> s
-        { liveVar   = lives0
-        , killedVar = (liveAfter \\ lives0) ++ killedAfter
-        , bitCount  = bits0
-        }
-  
+  (lives0, bits0) <- checkCaseArm liveAfter killedAfter bitsAfter arm0
+  (lives1, bits1) <- checkCaseArm liveAfter killedAfter bitsAfter arm1
+  when (lives1 /= lives0) $
+    throwTC (LinearityError "case arms consume different variables")
+  when (bits1 /= bits0) $
+    throwTC (LinearityError "case arms write back different numbers of bit literals")
+  modify $ \s -> s
+    { liveVar   = lives0
+    , killedVar = (liveAfter \\ lives0) ++ killedAfter
+    , bitCount  = bits0
+    }
 
-checkCaseArm :: [T.Identifier] -> [T.Identifier] -> Int -> (T.LeftExpr, T.Expr) -> TC ([T.Identifier], Int)
-checkCaseArm liveBefore killedBefore bitsBefore (pat, body) = do
-  modify $ \s -> s { liveVar = liveBefore, killedVar = killedBefore, bitCount = bitsBefore }
-  bindLeft pat
+
+checkCaseArm :: [T.Identifier] -> [T.Identifier] -> Int -> T.Expr -> TC ([T.Identifier], Int)
+checkCaseArm liveBefore killedBefore bitsBefore body = do
+  modify $ \s -> s { liveVar = liveBefore, killedVar = killedBefore, bitCount = bitsBefore + 1 }
   checkExpr body
   lives <- gets liveVar
   bits  <- gets bitCount

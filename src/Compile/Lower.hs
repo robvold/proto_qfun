@@ -38,7 +38,11 @@ compileExpr decls expr = case expr of
     val <- compileExpr decls rhs
     bindPattern pat val
     compileExpr decls body
-  T.ECase scrut arms -> compileCase decls scrut arms
+  T.ECase scrut arm0 arm1 ->
+    compileCase decls scrut
+      [ (T.PDataType (T.LitBit (Bit False)), arm0)
+      , (T.PDataType (T.LitBit (Bit True)), arm1)
+      ]
   T.ELeftExpr le -> compileLeft decls le
 
 compileLeft :: DeclMap -> T.LeftExpr -> Comp Value
@@ -100,10 +104,8 @@ compileLeft decls lExpr = case lExpr of
         T.Decl
           fName
           (T.TReversibleFunction (T.TPrim T.TQubit) (T.TPrim T.TQubit))
-          [ T.FunClause
-              (T.PLeftExpr (T.PVar "_q"))
-              (T.ELeftExpr (T.PBuiltin b (T.PVar "_q")))
-          ]
+          (T.PLeftExpr (T.PVar "_q"))
+          (T.ELeftExpr (T.PBuiltin b (T.PVar "_q")))
 
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
@@ -121,6 +123,7 @@ compileBuiltin decls b arg = case b of
       _ -> throwC (InvalidOpError ("I expects 1 qubit(s), got " ++ show (length ws)))
   T.BCNOT -> cnot
   T.BToffoli -> ccx
+  T.BNot -> gate1q X
   T.BMeas -> do
     VWires ws <- compileLeft decls arg
     case ws of
@@ -175,29 +178,24 @@ withFreshEnv m = do
   pure result
 
 callUserNoArg :: DeclMap -> T.Identifier -> Comp Value
-callUserNoArg decls name = case Map.lookup name decls of  
+callUserNoArg decls name = case Map.lookup name decls of
   Nothing -> throwC (UnknownFunctionError name)
-  Just decl -> case T.declClauses decl of
-    [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
-      withFreshEnv $ compileExpr decls rhs
-    [T.FunClause {T.clauseParams = T.PLeftExpr _}] ->
+  Just decl -> case T.declParam decl of
+    T.PNoArg -> withFreshEnv $ compileExpr decls (T.declRhs decl)
+    T.PLeftExpr _ ->
       throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument, got none")
-    _ ->
-      throwC (InvalidPatternError ("multi-clause or empty function: " ++ T.declIdentifier decl))
 
 callUser :: DeclMap -> T.Identifier -> Value -> Comp Value
 callUser decls name argVal =
   case Map.lookup name decls of
     Nothing -> throwC (UnknownFunctionError name)
-    Just decl -> case T.declClauses decl of
-      [T.FunClause {T.clauseParams = T.PLeftExpr pat, T.clauseRhs = rhs}] ->
+    Just decl -> case T.declParam decl of
+      T.PLeftExpr pat ->
         withFreshEnv $ do
           bindLeft pat argVal
-          compileExpr decls rhs
-      [T.FunClause {T.clauseParams = T.PNoArg}] ->
+          compileExpr decls (T.declRhs decl)
+      T.PNoArg ->
         throwC (FunctionArityError name "expected no arguments, got 1")
-      _ ->
-        throwC (InvalidPatternError ("multi-clause or empty function: " ++ name))
 
 
 measureWires :: [Int] -> Comp Value
@@ -316,13 +314,12 @@ stripBitExpr :: T.Expr -> Comp (Bit, T.Expr)
 stripBitExpr (T.ELetExpr binding body) = do
   (b, body') <- stripBitExpr body
   pure (b, T.ELetExpr binding body')
-stripBitExpr (T.ECase scrut arms) = do
-  gone <- mapM (\(pat, body) -> stripBitExpr body >>= \(b, body') -> pure (b, (pat, body'))) arms
-  case gone of
-    [] -> throwC (InvalidCaseError "empty case")
-    (b0, _) : _ | all ((== b0) . fst) gone ->
-      pure (b0, T.ECase scrut (map snd gone))
-    _ -> throwC (InvalidCaseError "scrutinee bit differs inside one arm")
+stripBitExpr (T.ECase scrut arm0 arm1) = do
+  (b0, arm0') <- stripBitExpr arm0
+  (b1, arm1') <- stripBitExpr arm1
+  if b0 == b1
+    then pure (b0, T.ECase scrut arm0' arm1')
+    else throwC (InvalidCaseError "scrutinee bit differs inside one arm")
 stripBitExpr (T.ELeftExpr le) = case stripBitPattern le of
   Just (b, rest) -> pure (b, T.ELeftExpr rest)
   Nothing -> throwC (InvalidCaseError "case arm does not start with the scrutinee bit")

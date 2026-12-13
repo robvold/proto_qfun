@@ -4,8 +4,7 @@ module TypeCheck.Checker (
 
 import AST 
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType, elabType, nestLets)
-import TypeCheck.CaseChecker (checkPatternCoverage)
+import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType, nestLets)
 import TypeCheck.Error (FunctionArity (..), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..))
@@ -16,26 +15,27 @@ checkDecl :: Decl -> TC TypedAST.Decl
 checkDecl decl = do
   let funTy = declType decl
   funTy' <- elabFunType funTy
-  clauses <- mapM (checkFunClause (declInputType funTy) (declOutputType funTy)) (declClauses decl)
-  modify $ \s -> s { definedClauses = Map.insert (declIdentifier decl) clauses (definedClauses s) }
-  pure
-    TypedAST.Decl
-      { TypedAST.declIdentifier = declIdentifier decl
-      , TypedAST.declType = funTy'
-      , TypedAST.declClauses = clauses
-      }
+  case declClauses decl of
+    [clause] -> do
+      (param, rhs) <- checkFunClause (declInputType funTy) (declOutputType funTy) clause
+      modify $ \s -> s { definedClauses = Map.insert (declIdentifier decl) (param, rhs) (definedClauses s) }
+      pure
+        TypedAST.Decl
+          { TypedAST.declIdentifier = declIdentifier decl
+          , TypedAST.declType = funTy'
+          , TypedAST.declParam = param
+          , TypedAST.declRhs = rhs
+          }
+    _ ->
+      throwTC (InvalidPatternError ("expected normalized single-clause declaration: " ++ declIdentifier decl))
 
 
-checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC TypedAST.FunClause
+checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC (TypedAST.Pattern, TypedAST.Expr)
 checkFunClause inputType outputType clause = do
   resetVariables
   params <- bindPattern inputType (clauseParams clause) -- binds params into variables
   rhs <- checkExpr outputType (clauseRhs clause)
-  pure
-    TypedAST.FunClause
-      { TypedAST.clauseParams = params
-      , TypedAST.clauseRhs = rhs
-      }
+  pure (params, rhs)
 
 declInputType :: FunctionTypeExpression -> Maybe TypeExpr
 declInputType (TNonReversibleFunctionNoArg _) = Nothing
@@ -160,19 +160,18 @@ checkExpr _ (ECase _ []) =
   throwTC EmptyCaseError
 checkExpr expected (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
-  arms' <- mapM (checkCaseArm scrutTy expected) arms
-  ty' <- elabType scrutTy
-  checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
-  pure (TypedAST.ECase scrut' arms')
+  requireCompatible (TPrim TBit) scrutTy
+  (arm0, arm1) <- extractBitArms arms
+  arm0' <- checkCaseArm expected arm0
+  arm1' <- checkCaseArm expected arm1
+  pure (TypedAST.ECase scrut' arm0' arm1')
 
--- One case arm: bind pattern vars for the body only, then restore variables.
-checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC (TypedAST.LeftExpr, TypedAST.Expr)
-checkCaseArm scrutTy expected (pat, body) = do
+checkCaseArm :: TypeExpr -> Expr -> TC TypedAST.Expr
+checkCaseArm expected body = do
   saved <- gets variables
-  pat' <- bindLeftPattern scrutTy pat
   body' <- checkExpr expected body
   modify (\s -> s { variables = saved })
-  pure (pat', body')
+  pure body'
 
 -- Synth RHS type, bind the let pattern into variables, return TypedAST binding.
 checkLetBinding :: (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
@@ -192,24 +191,24 @@ synthExpr (ELet bindings body) = do
   pure (ty, nestLets bindings' body')
 synthExpr (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
-  case arms of
-    [] ->
-      throwTC EmptyCaseError
-    ((pat, body) : rest) -> do
-      (resultTy, firstArm) <- synthCaseArm scrutTy pat body -- Checks first arm
-      restArms <- mapM (checkCaseArm scrutTy resultTy) rest -- Checks arms agains type of first arm
-      let arms' = firstArm : restArms
-      ty' <- elabType scrutTy
-      checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
-      pure (resultTy, TypedAST.ECase scrut' arms')
+  requireCompatible (TPrim TBit) scrutTy
+  (arm0, arm1) <- extractBitArms arms
+  (resultTy, arm0') <- synthCaseArm arm0
+  arm1' <- checkCaseArm resultTy arm1
+  pure (resultTy, TypedAST.ECase scrut' arm0' arm1')
 
-synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.LeftExpr, TypedAST.Expr))
-synthCaseArm scrutTy pat body = do
+synthCaseArm :: Expr -> TC (TypeExpr, TypedAST.Expr)
+synthCaseArm body = do
   saved <- gets variables
-  pat' <- bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
   (ty, body') <- synthExpr body
   modify (\s -> s { variables = saved })
-  pure (ty, (pat', body')) -- Returns the type of the (right hand side) of the case arm
+  pure (ty, body')
+
+extractBitArms :: [(LeftExpr, Expr)] -> TC (Expr, Expr)
+extractBitArms [] = throwTC EmptyCaseError
+extractBitArms [(PBitLit 0, arm0), (PBitLit 1, arm1)] = pure (arm0, arm1)
+extractBitArms [(PBitLit 1, arm1), (PBitLit 0, arm0)] = pure (arm0, arm1)
+extractBitArms _ = throwTC (InvalidPatternError "core case requires 0 and 1 arms")
 
 -- Resolve a bare name as a bound variable, nullary data, or nullary function.
 resolveName :: Identifier -> TC (TypeExpr, TypedAST.LeftExpr)

@@ -1,7 +1,6 @@
 module TypedAST (
   Program (..),
   Decl (..),
-  FunClause (..),
   FunctionTypeExpression (..),
   TypeExpr (..),
   PrimType (..),
@@ -23,18 +22,12 @@ type Identifier = String
 newtype Program = Program {programDecls :: [Decl]}
   deriving (Eq, Show)
 
--- | A declaration is a function definition
+-- | A declaration is a normalized single-clause function definition.
 data Decl = Decl
   { declIdentifier :: Identifier
   , declType :: FunctionTypeExpression
-  , declClauses :: [FunClause]
-  }
-  deriving (Eq, Show)
-
--- | One equation: formal parameter pattern and right-hand side.
-data FunClause = FunClause
-  { clauseParams :: Pattern
-  , clauseRhs :: Expr
+  , declParam :: Pattern
+  , declRhs :: Expr
   }
   deriving (Eq, Show)
 
@@ -70,6 +63,7 @@ data Builtin
   | BT
   | BCNOT
   | BToffoli
+  | BNot
   | BMeas
   | BMeasure
   deriving Eq
@@ -85,6 +79,7 @@ instance Show Builtin where
     BT -> "T"
     BCNOT -> "CNOT"
     BToffoli -> "toffoli"
+    BNot -> "not"
     BMeas -> "meas"
     BMeasure -> "measure"
 
@@ -108,10 +103,10 @@ data DataType
   = LitBit Bit
   deriving (Eq, Show)
 
--- | Surface expressions
+-- | Core expressions
 data Expr
   = ELetExpr (Pattern, Expr) Expr
-  | ECase Expr [(LeftExpr, Expr)]
+  | ECase Expr Expr Expr -- scrutinee, 0-arm, 1-arm
   | ELeftExpr LeftExpr
   deriving (Eq, Show)
 

@@ -34,6 +34,7 @@ builtins = Map.fromList
   , ("toffoli", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
   , ("CCX", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
   , ("CCNOT", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
+  , ("not", (TReversibleFunction (TPrim TBit) (TPrim TBit), TypedAST.BNot))
   ]
   where
     qubit = TPrim TQubit

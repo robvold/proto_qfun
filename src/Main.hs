@@ -5,7 +5,6 @@ import Compiler (compile)
 import HQP.PrettyPrint (showProgram)
 import HQP.QOp.Syntax (Program) 
 import Normalize.Normalizer (normalize)
-import Normalize.Error (NormalizeError)
 import Parser (parseProtoQfun)
 import System.Directory (doesFileExist)
 import System.Environment

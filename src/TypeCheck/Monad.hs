@@ -17,7 +17,7 @@ data TCState = TCState {
     liveVar :: [Identifier], 
     killedVar :: [Identifier], 
     bitCount :: Int,
-    definedClauses :: Map.Map Identifier [TypedAST.FunClause] -- Used to check for case coverage
+    definedClauses :: Map.Map Identifier (TypedAST.Pattern, TypedAST.Expr) -- Used to check for case coverage
 }
 
 
