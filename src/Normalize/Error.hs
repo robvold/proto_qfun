@@ -2,6 +2,8 @@ module Normalize.Error (
   NormalizeError (..),
 ) where
 
+import AST (Identifier)
+
 data NormalizeError
   = EmptyDeclClauses Identifier
   | InvalidClauseArity Identifier
