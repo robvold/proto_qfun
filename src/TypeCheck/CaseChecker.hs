@@ -124,6 +124,10 @@ coverage (BitPrefix slots) =
     hole Wildcard = True
     hole (Literal _) = False
 
+--------------------------
+-- Pattern slotting:
+--------------------------
+
 data PatternElement = Literal Bool | Wildcard
 data BitPrefix = BitPrefix [PatternElement]
 
@@ -131,7 +135,7 @@ bitArm :: TypeExpr -> Pattern -> Maybe BitPrefix
 bitArm ty (PLeftExpr le) = bitSlots ty le
 bitArm _ PNoArg = Nothing
 
--- Returns the slots from the pattern and the type of the expression.
+-- Returns the slots given the pattern and the type of the pattern.
 bitSlots :: TypeExpr -> LeftExpr -> Maybe BitPrefix
 bitSlots ty (PVar _) =
   Just (BitPrefix (replicate (fromIntegral (bitWidth ty)) Wildcard))
