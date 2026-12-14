@@ -11,4 +11,4 @@ data Qubit = Qubit (Complex Double)
 data Bit = Bit Bool
   deriving (Eq, Show)
 
--- Possibly implement a type for a quantum register that functions work with instead of working with qubits and bits
+-- TODO: Possibly implement a type for a quantum register that functions work with instead of working with qubits and bits
