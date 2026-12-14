@@ -174,83 +174,65 @@ caseTestingProgram =
     [ T.Decl
         { T.declIdentifier = "main"
         , T.declType = T.TNonReversibleFunctionNoArg (T.TVec bitTy 3)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PNoArg
-                , T.clauseRhs =
-                    T.ELeftExpr
-                      ( T.PAppFunction
-                          "testProg"
-                          (T.PQinit 3)
-                      )
-                }
-            ]
+        , T.declParam = T.PNoArg
+        , T.declRhs =
+            T.ELeftExpr
+              ( T.PAppFunction
+                  "testProg"
+                  (T.PQinit 3)
+              )
         }
     , T.Decl
         { T.declIdentifier = "testProg"
         , T.declType = T.TNonReversibleFunction (T.TVec qubit 3) (T.TVec bitTy 3)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PLeftExpr (list [T.PVar "q1", T.PVar "q2", T.PVar "q3"])
-                , T.clauseRhs =
-                    T.ELetExpr
-                      ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
-                        , T.ELeftExpr
-                            (T.PBuiltin T.BMeasure (list [T.PVar "q1", T.PVar "q2"]))
+        , T.declParam = T.PLeftExpr (list [T.PVar "q1", T.PVar "q2", T.PVar "q3"])
+        , T.declRhs =
+            T.ELetExpr
+              ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+              , T.ELeftExpr
+                  (T.PBuiltin T.BMeasure (list [T.PVar "q1", T.PVar "q2"]))
+              )
+              ( T.ECase
+                  (T.ELeftExpr (T.PVar "b1"))
+                  ( T.ELetExpr
+                      ( T.PLeftExpr (list [T.PVar "b2'", T.PVar "b3'"])
+                      , T.ELeftExpr
+                          ( T.PAppFunction
+                              "functionThatTakesABitAndAQubit"
+                              (T.PTuple [T.PVar "b2", T.PVar "q3"])
+                          )
                       )
-                      ( T.ECase
-                          (T.ELeftExpr (T.PVar "b1"))
-                          [ ( bit False
-                            , T.ELetExpr
-                                ( T.PLeftExpr (list [T.PVar "b2'", T.PVar "b3'"])
-                                , T.ELeftExpr
-                                    ( T.PAppFunction
-                                        "functionThatTakesABitAndAQubit"
-                                        (T.PTuple [T.PVar "b2", T.PVar "q3"])
-                                    )
-                                )
-                                (elist [bit False, T.PVar "b2'", T.PVar "b3'"])
-                            )
-                          , ( bit True
-                            , T.ECase
-                                (T.ELeftExpr (T.PVar "b2"))
-                                [ ( bit False
-                                  , elist
-                                      [ bit True
-                                      , bit False
-                                      , T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q3"))
-                                      ]
-                                  )
-                                , ( bit True
-                                  , elist
-                                      [ bit True
-                                      , bit True
-                                      , T.PBuiltin
-                                          T.BMeas
-                                          (T.PBuiltin T.BH (T.PBuiltin T.BX (T.PVar "q3")))
-                                      ]
-                                  )
-                                ]
-                            )
+                      (elist [bit False, T.PVar "b2'", T.PVar "b3'"])
+                  )
+                  ( T.ECase
+                      (T.ELeftExpr (T.PVar "b2"))
+                      ( elist
+                          [ bit True
+                          , bit False
+                          , T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q3"))
                           ]
                       )
-                }
-            ]
+                      ( elist
+                          [ bit True
+                          , bit True
+                          , T.PBuiltin
+                              T.BMeas
+                              (T.PBuiltin T.BH (T.PBuiltin T.BX (T.PVar "q3")))
+                          ]
+                      )
+                  )
+              )
         }
     , T.Decl
         { T.declIdentifier = "functionThatTakesABitAndAQubit"
         , T.declType = T.TNonReversibleFunction (T.TTuple [bitTy, qubit]) (T.TVec bitTy 2)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PLeftExpr (T.PTuple [T.PVar "b", T.PVar "q"])
-                , T.clauseRhs =
-                    T.ELetExpr
-                      ( T.PLeftExpr (T.PVar "bq")
-                        , T.ELeftExpr (T.PBuiltin T.BMeas (T.PVar "q"))
-                      )
-                      (elist [T.PVar "b", T.PVar "bq"])
-                }
-            ]
+        , T.declParam = T.PLeftExpr (T.PTuple [T.PVar "b", T.PVar "q"])
+        , T.declRhs =
+            T.ELetExpr
+              ( T.PLeftExpr (T.PVar "bq")
+              , T.ELeftExpr (T.PBuiltin T.BMeas (T.PVar "q"))
+              )
+              (elist [T.PVar "b", T.PVar "bq"])
         }
     ]
   where
@@ -287,52 +269,45 @@ conditionalSwapProgram =
     [ T.Decl
         { T.declIdentifier = "main"
         , T.declType = T.TNonReversibleFunctionNoArg (T.TVec bitTy 3)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PNoArg
-                , T.clauseRhs =
-                    T.ELetExpr
-                      ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
-                      , T.ELeftExpr (T.PQinit 3)
+        , T.declParam = T.PNoArg
+        , T.declRhs =
+            T.ELetExpr
+              ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
+              , T.ELeftExpr (T.PQinit 3)
+              )
+              ( T.ELetExpr
+                  ( T.PLeftExpr (T.PVar "q1'")
+                  , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "q1"))
+                  )
+                  ( T.ELetExpr
+                      ( T.PLeftExpr (T.PVar "b0")
+                      , T.ELeftExpr (T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q0")))
                       )
-                      ( T.ELetExpr
-                          ( T.PLeftExpr (T.PVar "q1'")
-                          , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "q1"))
+                      ( T.ECase
+                          (T.ELeftExpr (T.PVar "b0"))
+                          ( T.ELetExpr
+                              ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                              , T.ELeftExpr
+                                  ( T.PBuiltin
+                                      T.BMeasure
+                                      (list [T.PVar "q1'", T.PVar "q2"])
+                                  )
+                              )
+                              (elist [bit False, T.PVar "b1", T.PVar "b2"])
                           )
                           ( T.ELetExpr
-                              ( T.PLeftExpr (T.PVar "b0")
-                              , T.ELeftExpr (T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q0")))
+                              ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                              , T.ELeftExpr
+                                  ( T.PBuiltin
+                                      T.BMeasure
+                                      (list [T.PVar "q1'", T.PVar "q2"])
+                                  )
                               )
-                              ( T.ECase
-                                  (T.ELeftExpr (T.PVar "b0"))
-                                  [ ( bit False
-                                    , T.ELetExpr
-                                        ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
-                                        , T.ELeftExpr
-                                            ( T.PBuiltin
-                                                T.BMeasure
-                                                (list [T.PVar "q1'", T.PVar "q2"])
-                                            )
-                                        )
-                                        (elist [bit False, T.PVar "b1", T.PVar "b2"])
-                                    )
-                                  , ( bit True
-                                    , T.ELetExpr
-                                        ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
-                                        , T.ELeftExpr
-                                            ( T.PBuiltin
-                                                T.BMeasure
-                                                (list [T.PVar "q1'", T.PVar "q2"])
-                                            )
-                                        )
-                                        (elist [bit True, T.PVar "b2", T.PVar "b1"])
-                                    )
-                                  ]
-                              )
+                              (elist [bit True, T.PVar "b2", T.PVar "b1"])
                           )
                       )
-                }
-            ]
+                  )
+              )
         }
     ]
   where
@@ -367,29 +342,30 @@ cnotProgram =
     [ T.Decl
         { T.declIdentifier = "main"
         , T.declType = T.TNonReversibleFunctionNoArg (T.TVec bitTy 2)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PNoArg
-                , T.clauseRhs =
-                    T.ELetExpr
-                      ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
-                      , T.ELeftExpr (T.PQinit 2)
+        , T.declParam = T.PNoArg
+        , T.declRhs =
+            T.ELetExpr
+              ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
+              , T.ELeftExpr (T.PQinit 2)
+              )
+              ( T.ELetExpr
+                  ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
+                  , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
+                  )
+                  ( T.ECase
+                      (T.ELeftExpr (T.PVar "b0"))
+                      ( T.ECase
+                          (T.ELeftExpr (T.PVar "b1"))
+                          (elist [bit False, bit False])
+                          (elist [bit False, bit True])
                       )
-                      ( T.ELetExpr
-                          ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
-                          , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
-                          )
-                          ( T.ECase
-                              (elist [T.PVar "b0", T.PVar "b1"])
-                              [ (list [bit False, bit False], elist [bit False, bit False])
-                              , (list [bit False, bit True], elist [bit False, bit True])
-                              , (list [bit True, bit False], elist [bit True, bit True])
-                              , (list [bit True, bit True], elist [bit True, bit False])
-                              ]
-                          )
+                      ( T.ECase
+                          (T.ELeftExpr (T.PVar "b1"))
+                          (elist [bit True, bit True])
+                          (elist [bit True, bit False])
                       )
-                }
-            ]
+                  )
+              )
         }
     ]
   where
@@ -420,29 +396,30 @@ flippedCnotProgram =
     [ T.Decl
         { T.declIdentifier = "main"
         , T.declType = T.TNonReversibleFunctionNoArg (T.TVec bitTy 2)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PNoArg
-                , T.clauseRhs =
-                    T.ELetExpr
-                      ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
-                      , T.ELeftExpr (T.PQinit 2)
+        , T.declParam = T.PNoArg
+        , T.declRhs =
+            T.ELetExpr
+              ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
+              , T.ELeftExpr (T.PQinit 2)
+              )
+              ( T.ELetExpr
+                  ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
+                  , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
+                  )
+                  ( T.ECase
+                      (T.ELeftExpr (T.PVar "b0"))
+                      ( T.ECase
+                          (T.ELeftExpr (T.PVar "b1"))
+                          (elist [bit False, bit False])
+                          (elist [bit True, bit True])
                       )
-                      ( T.ELetExpr
-                          ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
-                          , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
-                          )
-                          ( T.ECase
-                              (elist [T.PVar "b0", T.PVar "b1"])
-                              [ (list [bit False, bit False], elist [bit False, bit False])
-                              , (list [bit False, bit True], elist [bit True, bit True])
-                              , (list [bit True, bit False], elist [bit True, bit False])
-                              , (list [bit True, bit True], elist [bit False, bit True])
-                              ]
-                          )
+                      ( T.ECase
+                          (T.ELeftExpr (T.PVar "b1"))
+                          (elist [bit True, bit False])
+                          (elist [bit False, bit True])
                       )
-                }
-            ]
+                  )
+              )
         }
     ]
   where
@@ -459,17 +436,13 @@ uncallXProgram =
     [ T.Decl
         { T.declIdentifier = "main"
         , T.declType = T.TNonReversibleFunctionNoArg (T.TPrim T.TBit)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PNoArg
-                , T.clauseRhs =
-                    T.ELetExpr
-                      ( T.PLeftExpr (list [T.PVar "q"])
-                      , T.ELeftExpr (T.PQinit 1)
-                      )
-                      (T.ELeftExpr (T.PBuiltin T.BMeas (T.PUncall "X" (T.PVar "q"))))
-                }
-            ]
+        , T.declParam = T.PNoArg
+        , T.declRhs =
+            T.ELetExpr
+              ( T.PLeftExpr (list [T.PVar "q"])
+              , T.ELeftExpr (T.PQinit 1)
+              )
+              (T.ELeftExpr (T.PBuiltin T.BMeas (T.PUncall "X" (T.PVar "q"))))
         }
     ]
   where
@@ -490,49 +463,39 @@ uncallCycleProgram =
     [ T.Decl
         { T.declIdentifier = "main"
         , T.declType = T.TNonReversibleFunctionNoArg (T.TVec (T.TPrim T.TBit) 3)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PNoArg
-                , T.clauseRhs =
-                    T.ELetExpr
-                      ( T.PLeftExpr (list [T.PVar "a", T.PVar "b", T.PVar "c"])
-                      , T.ELeftExpr (T.PQinit 3)
-                      )
-                      ( T.ELetExpr
-                          ( T.PLeftExpr (T.PVar "c'")
-                          , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "c"))
-                          )
-                          ( T.ELetExpr
-                              ( T.PLeftExpr (T.PTuple [T.PVar "x", T.PVar "y", T.PVar "z"])
-                              , T.ELeftExpr
-                                  ( T.PUncall
-                                      "cycle"
-                                      (T.PTuple [T.PVar "a", T.PVar "b", T.PVar "c'"])
-                                  )
-                              )
-                              ( T.ELeftExpr
-                                  ( T.PBuiltin
-                                      T.BMeasure
-                                      (list [T.PVar "x", T.PVar "y", T.PVar "z"])
-                                  )
-                              )
+        , T.declParam = T.PNoArg
+        , T.declRhs =
+            T.ELetExpr
+              ( T.PLeftExpr (list [T.PVar "a", T.PVar "b", T.PVar "c"])
+              , T.ELeftExpr (T.PQinit 3)
+              )
+              ( T.ELetExpr
+                  ( T.PLeftExpr (T.PVar "c'")
+                  , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "c"))
+                  )
+                  ( T.ELetExpr
+                      ( T.PLeftExpr (T.PTuple [T.PVar "x", T.PVar "y", T.PVar "z"])
+                      , T.ELeftExpr
+                          ( T.PUncall
+                              "cycle"
+                              (T.PTuple [T.PVar "a", T.PVar "b", T.PVar "c'"])
                           )
                       )
-                }
-            ]
+                      ( T.ELeftExpr
+                          ( T.PBuiltin
+                              T.BMeasure
+                              (list [T.PVar "x", T.PVar "y", T.PVar "z"])
+                          )
+                      )
+                  )
+              )
         }
     , T.Decl
         { T.declIdentifier = "cycle"
         , T.declType =
             T.TReversibleFunction (T.TTuple [q, q, q]) (T.TTuple [q, q, q])
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams =
-                    T.PLeftExpr (T.PTuple [T.PVar "a", T.PVar "b", T.PVar "c"])
-                , T.clauseRhs =
-                    T.ELeftExpr (T.PTuple [T.PVar "c", T.PVar "a", T.PVar "b"])
-                }
-            ]
+        , T.declParam = T.PLeftExpr (T.PTuple [T.PVar "a", T.PVar "b", T.PVar "c"])
+        , T.declRhs = T.ELeftExpr (T.PTuple [T.PVar "c", T.PVar "a", T.PVar "b"])
         }
     ]
   where
@@ -553,32 +516,23 @@ liftNotProgram =
     [ T.Decl
         { T.declIdentifier = "main"
         , T.declType = T.TNonReversibleFunctionNoArg (T.TPrim T.TBit)
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PNoArg
-                , T.clauseRhs =
-                    T.ELetExpr
-                      ( T.PLeftExpr (list [T.PVar "q"])
-                      , T.ELeftExpr (T.PQinit 1)
-                      )
-                      (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift "not" (T.PVar "q"))))
-                }
-            ]
+        , T.declParam = T.PNoArg
+        , T.declRhs =
+            T.ELetExpr
+              ( T.PLeftExpr (list [T.PVar "q"])
+              , T.ELeftExpr (T.PQinit 1)
+              )
+              (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift "not" (T.PVar "q"))))
         }
     , T.Decl
         { T.declIdentifier = "not"
         , T.declType = T.TReversibleFunction bitTy bitTy
-        , T.declClauses =
-            [ T.FunClause
-                { T.clauseParams = T.PLeftExpr (T.PVar "b")
-                , T.clauseRhs =
-                    T.ECase
-                      (T.ELeftExpr (T.PVar "b"))
-                      [ (bit False, T.ELeftExpr (bit True))
-                      , (bit True, T.ELeftExpr (bit False))
-                      ]
-                }
-            ]
+        , T.declParam = T.PLeftExpr (T.PVar "b")
+        , T.declRhs =
+            T.ECase
+              (T.ELeftExpr (T.PVar "b"))
+              (T.ELeftExpr (bit True))
+              (T.ELeftExpr (bit False))
         }
     ]
   where

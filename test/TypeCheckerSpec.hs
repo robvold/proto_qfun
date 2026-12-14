@@ -306,12 +306,9 @@ notFunction = Decl
             ]
         }
 
--- | Extract the RHS of the sole clause of a program. Helper function for tests.
+-- | Extract the RHS of the sole declaration of a program. Helper function for tests.
 soleClauseRhs :: TypedAST.Program -> TypedAST.Expr
-soleClauseRhs (TypedAST.Program [d]) =
-  case TypedAST.declClauses d of
-    [c] -> TypedAST.clauseRhs c
-    _ -> error ("expected a single clause, got: " ++ show (TypedAST.declClauses d))
+soleClauseRhs (TypedAST.Program [d]) = TypedAST.declRhs d
 soleClauseRhs p =
   error ("expected a single-decl program, got: " ++ show p)
 
