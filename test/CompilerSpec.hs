@@ -8,6 +8,7 @@ import Compile.Eval
   )
 import Compiler (compile)
 import qualified HQP.QOp.Syntax as HQP
+import Normalize.Normalizer (normalize)
 import Parser (parseProtoQfun)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -118,23 +119,24 @@ compileFile path = do
   src <- readFile path
   case parseProtoQfun path src of
     Left err -> assertFailure err
-    Right prog ->
-      case typeCheck prog of
+    Right prog -> compileNormalized prog
+
+-- | Compile the program given quantum teleport function name.
+compileEntry :: String -> AST.Program -> IO HQP.Program
+compileEntry name prog = compileNormalized (setMain name prog)
+
+-- | Match the exe pipeline: normalize, then typecheck, then compile.
+compileNormalized :: AST.Program -> IO HQP.Program
+compileNormalized prog =
+  case normalize prog of
+    Left err -> assertFailure ("normalize: " ++ show err)
+    Right norm ->
+      case typeCheck norm of
         Left err -> assertFailure ("typecheck: " ++ show err)
         Right typed ->
           case compile typed of
             Left err -> assertFailure ("compile: " ++ show err)
             Right hqp -> pure hqp
-
--- | Compile the program given quantum teleport function name.
-compileEntry :: String -> AST.Program -> IO HQP.Program
-compileEntry name prog =
-  case typeCheck (setMain name prog) of
-    Left err -> assertFailure ("typecheck " ++ name ++ ": " ++ show err)
-    Right typed ->
-      case compile typed of
-        Left err -> assertFailure ("compile " ++ name ++ ": " ++ show err)
-        Right hqp -> pure hqp
 
 -- | Set the main entry point to the given quantum teleport function.
 setMain :: String -> AST.Program -> AST.Program
@@ -320,8 +322,8 @@ conditionalSwapProgramHQP :: HQP.Program
 conditionalSwapProgramHQP =
   [ HQP.Unitary (HQP.Compose (at1 3 0 HQP.H) (at1 3 1 HQP.X))
   , HQP.Measure [0]
-  , HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Permute [1, 0]))
   , HQP.Measure [1, 2]
+  , HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Permute [1, 0]))
   ]
 
 
