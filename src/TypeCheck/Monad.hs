@@ -14,8 +14,8 @@ import TypeCheck.Error (TypeError)
 data TCState = TCState {
     declerations :: Map.Map Identifier FunctionTypeExpression,
     variables :: Map.Map Identifier TypeExpr,
-    liveVar :: [Identifier], 
-    killedVar :: [Identifier], 
+    liveVar :: [Identifier],
+    killedVar :: [Identifier],
     bitCount :: Int,
     definedClauses :: Map.Map Identifier (TypedAST.Pattern, TypedAST.Expr) -- Used to check for case coverage
 }

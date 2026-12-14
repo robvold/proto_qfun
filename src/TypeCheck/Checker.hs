@@ -4,7 +4,7 @@ module TypeCheck.Checker (
 
 import AST 
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType, nestLets)
+import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType)
 import TypeCheck.Error (FunctionArity (..), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..))
@@ -130,15 +130,8 @@ bindLeftPattern _ (PCons _ _) =
   throwTC (InvalidPatternError "list pattern used at non-vector type")
 bindLeftPattern _ PNil =
   throwTC (InvalidPatternError "list pattern used at non-vector type")
-bindLeftPattern (TPrim TBit) (PBitLit n)
-  | n == 0 =
-      pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
-  | n == 1 =
-      pure (TypedAST.PDataType (TypedAST.LitBit (Bit True)))
-  | otherwise =
-      throwTC (InvalidPatternError "Bit literal must be 0 or 1")
 bindLeftPattern _ (PBitLit _) =
-  throwTC (InvalidPatternError "literal pattern at incompatible type")
+  throwTC (InvalidPatternError "bit literal is not allowed in a binding pattern")
 bindLeftPattern _ (PQinit _) =
   throwTC (InvalidPatternError "qinit is not allowed in a pattern")
 -- Function application is not allowed in patterns
@@ -149,11 +142,13 @@ bindLeftPattern _ (PApply _ _) =
 checkExpr :: TypeExpr -> Expr -> TC TypedAST.Expr
 checkExpr expected (ELeftExpr le) =
   TypedAST.ELeftExpr <$> checkLeftExpr expected le
--- Let: synth each RHS, bind pattern at that type, then check body.
-checkExpr expected (ELet bindings body) = do
-  bindings' <- mapM checkLetBinding bindings
+-- Let: synth RHS, bind pattern at that type, then check body.
+checkExpr expected (ELet [binding] body) = do
+  binding' <- checkLetBinding binding
   body' <- checkExpr expected body
-  pure (nestLets bindings' body')
+  pure (TypedAST.ELetExpr binding' body')
+checkExpr _ (ELet _ _) =
+  throwTC (InvalidPatternError "expected normalized single-binding let")
 -- Case: synth scrutinee, bind each arm pattern, check body at expected type.
 -- Qubit opacity via pattern rules (no forbidQubitMatch); register split on vectors still ok.
 checkExpr _ (ECase _ []) =
@@ -185,10 +180,12 @@ synthExpr :: Expr -> TC (TypeExpr, TypedAST.Expr)
 synthExpr (ELeftExpr le) = do
   (ty, le') <- synthLeftExpr le
   pure (ty, TypedAST.ELeftExpr le')
-synthExpr (ELet bindings body) = do
-  bindings' <- mapM checkLetBinding bindings
+synthExpr (ELet [binding] body) = do
+  binding' <- checkLetBinding binding
   (ty, body') <- synthExpr body
-  pure (ty, nestLets bindings' body')
+  pure (ty, TypedAST.ELetExpr binding' body')
+synthExpr (ELet _ _) =
+  throwTC (InvalidPatternError "expected normalized single-binding let")
 synthExpr (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
   requireCompatible (TPrim TBit) scrutTy

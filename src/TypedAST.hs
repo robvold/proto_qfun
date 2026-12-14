@@ -26,7 +26,7 @@ newtype Program = Program {programDecls :: [Decl]}
 data Decl = Decl
   { declIdentifier :: Identifier
   , declType :: FunctionTypeExpression
-  , declParam :: Pattern
+  , declParam :: Pattern -- Pattern of the argument
   , declRhs :: Expr
   }
   deriving (Eq, Show)
