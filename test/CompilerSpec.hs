@@ -510,7 +510,6 @@ uncallCycleProgramHQP =
   , HQP.Measure [1, 2, 0]
   ]
 
--- not b = case b of 0 -> 1; 1 -> 0
 -- main = let [q] = qinit 1 in meas (lift not q)
 liftNotProgram :: T.Program
 liftNotProgram =
@@ -524,22 +523,11 @@ liftNotProgram =
               ( T.PLeftExpr (list [T.PVar "q"])
               , T.ELeftExpr (T.PQinit 1)
               )
-              (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift "not" (T.PVar "q"))))
+              (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift T.BNot (T.PVar "q"))))
         }
-    , T.Decl
-        { T.declIdentifier = "not"
-        , T.declType = T.TReversibleFunction bitTy bitTy
-        , T.declParam = T.PLeftExpr (T.PVar "b")
-        , T.declRhs =
-            T.ECase
-              (T.ELeftExpr (T.PVar "b"))
-              (T.ELeftExpr (bit True))
-              (T.ELeftExpr (bit False))
-        }
+    
     ]
   where
-    bitTy = T.TPrim T.TBit
-    bit b = T.PDataType (T.LitBit (Types.Bit b))
     list = foldr T.PCons T.PNil
 
 liftNotProgramHQP :: HQP.Program
