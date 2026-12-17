@@ -130,6 +130,7 @@ reduceLeft (PAppFunction name arg) = do
     _ -> pure (PAppFunction name arg')
 reduceLeft (PCons a b) = PCons <$> reduceLeft a <*> reduceLeft b
 reduceLeft (PTuple es) = PTuple <$> traverse reduceLeft es
+reduceLeft (PUncall "not" arg) = reduceLeft (PBuiltin BNot arg)
 reduceLeft (PUncall name arg) = PUncall name <$> reduceLeft arg
 reduceLeft (PCtrl name arg) = PCtrl name <$> reduceLeft arg
 reduceLeft (PLift name arg) = PLift name <$> reduceLeft arg

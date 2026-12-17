@@ -29,8 +29,6 @@ data TypeError
   | CardinalityError
   | ReservedNameError Identifier
   | OverlappingArms
-  | NonEqualArmLengths [Int]
-  | NotCorrectArmLengthError Integer Integer
   | RecursiveDefinitionError [Identifier]
 
 instance Show TypeError where
@@ -71,10 +69,6 @@ instance Show TypeError where
     "declaration name conflicts with builtin: " ++ name
   show OverlappingArms =
     "arms overlap"
-  show (NonEqualArmLengths lengths) =
-    "patterns have non-equal lengths: " ++ intercalate ", " (map show lengths)
-  show (NotCorrectArmLengthError expected actual) =
-    "pattern has length " ++ show actual ++ " but expected " ++ show expected
   show (RecursiveDefinitionError names) =
     "recursive definition: " ++ intercalate ", " names
 
