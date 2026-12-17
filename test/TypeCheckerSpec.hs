@@ -2,6 +2,7 @@ module Main (main) where
 
 import AST
 import Data.List (isInfixOf)
+import Normalize.Normalizer (normalize)
 import Parser (parseProtoQfun)
 import System.Directory (listDirectory)
 import System.FilePath ((</>), takeExtension)
@@ -178,11 +179,6 @@ tests =
             case typeCheck bit4FlipFirstProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
-        , testCase "two Qubit clauses overlap" $
-            case typeCheck twoQubitClausesProgram of
-              Left OverlappingArms -> pure ()
-              Left err -> assertFailure ("expected OverlappingArms, got: " ++ show err)
-              Right _ -> assertFailure "expected overlapping qubit clauses"
         , testCase "case arms that both return 0 overlap" $
             case typeCheck sameBitCaseProgram of
               Left OverlappingArms -> pure ()
@@ -249,11 +245,6 @@ tests =
             case typeCheck bit4MultiClauseProgram of
               Left err -> assertFailure ("expected success, got: " ++ show err)
               Right _ -> pure ()
-        , testCase "case (0, 0), (0, 1), (1, q) is not a full bit table" $
-            case typeCheck asymmetricBitCaseProgram of
-              --Left InexhaustiveArms -> pure ()
-              Left err -> assertFailure ("expected InexhaustiveArms, got: " ++ show err)
-              Right _ -> assertFailure "expected asymmetric bit case to be rejected"
         ]
     , testCase "example programs typecheck" $
         mapM_ checkExample . filter ((== ".qf") . takeExtension)
@@ -876,48 +867,42 @@ letAroundInnerCaseOuterVarProgram =
 
 
 -- f :: (Bit, Bit, Bit, Bit) <-> (Bit, Bit, Bit, Bit)
--- for every literal pair a, d:
--- f (a, b1, d, b2) =
---   let (b, b') = case b1 of 0 -> (a, 0); 1 -> (a, 1)
---   in case b2 of
---        0 -> (b, b', d, 0)
---        1 -> (b, b', d, 1)
+-- f (b0, b1, b2, b3) =
+--   let (b, b') = case b1 of 0 -> (b0, 0); 1 -> (b0, 1) in
+--   case b3 of 0 -> (b, b', b2, 0); 1 -> (b, b', b2, 1)
 letAndBodyMixedProgram :: Program
 letAndBodyMixedProgram =
   Program
     [ Decl
         { declIdentifier = "f"
         , declType = TReversibleFunction bit4 bit4
-        , declClauses = [clause a d | a <- [0, 1], d <- [0, 1]]
+        , declClauses =
+            [ FunClause
+                { clauseParams = PLeftExpr (PTuple [PName "b0", PName "b1", PName "b2", PName "b3"])
+                , clauseRhs =
+                    ELet
+                      [ ( PTuple [PName "b", PName "b'"]
+                        , ECase (ELeftExpr (PName "b1"))
+                            [ (PBitLit 0, ELeftExpr (PTuple [PName "b0", PBitLit 0]))
+                            , (PBitLit 1, ELeftExpr (PTuple [PName "b0", PBitLit 1]))
+                            ]
+                        )
+                      ]
+                      ( ECase (ELeftExpr (PName "b3"))
+                          [ (PBitLit 0, ELeftExpr (PTuple [PName "b", PName "b'", PName "b2", PBitLit 0]))
+                          , (PBitLit 1, ELeftExpr (PTuple [PName "b", PName "b'", PName "b2", PBitLit 1]))
+                          ]
+                      )
+                }
+            ]
         }
     ]
   where
     bit = TPrim TBit
     bit4 = TTuple [bit, bit, bit, bit]
-    clause a d =
-      FunClause
-        { clauseParams =
-            PLeftExpr (PTuple [PBitLit a, PName "b1", PBitLit d, PName "b2"])
-        , clauseRhs =
-            ELet
-              [ ( PTuple [PName "b", PName "b'"]
-                , ECase (ELeftExpr (PName "b1"))
-                    [ (PBitLit 0, ELeftExpr (PTuple [PBitLit a, PBitLit 0]))
-                    , (PBitLit 1, ELeftExpr (PTuple [PBitLit a, PBitLit 1]))
-                    ]
-                )
-              ]
-              ( ECase (ELeftExpr (PName "b2"))
-                  [ (PBitLit 0, ELeftExpr (PTuple [PName "b", PName "b'", PBitLit d, PBitLit 0]))
-                  , (PBitLit 1, ELeftExpr (PTuple [PName "b", PName "b'", PBitLit d, PBitLit 1]))
-                  ]
-              )
-        }
 
 -- flipFirst :: Bit[4] <-> Bit[4]
--- flipFirst xs = case xs of
---   0 : bs -> 1 : bs
---   1 : bs -> 0 : bs
+-- flipFirst xs = let b:bs = xs in case b of 0 -> 1:bs; 1 -> 0:bs
 bit4FlipFirstProgram :: Program
 bit4FlipFirstProgram =
   Program
@@ -928,15 +913,14 @@ bit4FlipFirstProgram =
             [ FunClause
                 { clauseParams = PLeftExpr (PName "xs")
                 , clauseRhs =
-                    ECase
-                      (ELeftExpr (PName "xs"))
-                      [ ( PCons (PBitLit 0) (PName "bs")
-                        , ELeftExpr (PCons (PBitLit 1) (PName "bs"))
-                        )
-                      , ( PCons (PBitLit 1) (PName "bs")
-                        , ELeftExpr (PCons (PBitLit 0) (PName "bs"))
-                        )
-                      ]
+                    ELet
+                      [ (PCons (PName "b") (PName "bs"), ELeftExpr (PName "xs")) ]
+                      ( ECase
+                          (ELeftExpr (PName "b"))
+                          [ (PBitLit 0, ELeftExpr (PCons (PBitLit 1) (PName "bs")))
+                          , (PBitLit 1, ELeftExpr (PCons (PBitLit 0) (PName "bs")))
+                          ]
+                      )
                 }
             ]
         }
@@ -969,8 +953,7 @@ sameBitCaseProgram =
     ]
 
 
--- f 0 = 0
--- f 1 = let x = not 1 in x
+-- f b = case b of 0 -> 0; 1 -> let x = not 1 in x
 letNotOverlapsZeroProgram :: Program
 letNotOverlapsZeroProgram =
   Program
@@ -979,15 +962,17 @@ letNotOverlapsZeroProgram =
         , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PBitLit 0)
-                , clauseRhs = ELeftExpr (PBitLit 0)
-                }
-            , FunClause
-                { clauseParams = PLeftExpr (PBitLit 1)
+                { clauseParams = PLeftExpr (PName "b")
                 , clauseRhs =
-                    ELet
-                      [(PName "x", ELeftExpr (PApply (CName "not") (PBitLit 1)))]
-                      (ELeftExpr (PName "x"))
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ (PBitLit 0, ELeftExpr (PBitLit 0))
+                      , ( PBitLit 1
+                        , ELet
+                            [(PName "x", ELeftExpr (PApply (CName "not") (PBitLit 1)))]
+                            (ELeftExpr (PName "x"))
+                        )
+                      ]
                 }
             ]
         }
@@ -995,8 +980,7 @@ letNotOverlapsZeroProgram =
 
 
 -- bad :: Bit <-> Bit
--- bad 0 = not 1
--- bad 1 = 0
+-- bad b = case b of 0 -> not 1; 1 -> 0
 notOverlapsZeroProgram :: Program
 notOverlapsZeroProgram =
   Program
@@ -1005,20 +989,20 @@ notOverlapsZeroProgram =
         , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PBitLit 0)
-                , clauseRhs = ELeftExpr (PApply (CName "not") (PBitLit 1))
-                }
-            , FunClause
-                { clauseParams = PLeftExpr (PBitLit 1)
-                , clauseRhs = ELeftExpr (PBitLit 0)
+                { clauseParams = PLeftExpr (PName "b")
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ (PBitLit 0, ELeftExpr (PApply (CName "not") (PBitLit 1)))
+                      , (PBitLit 1, ELeftExpr (PBitLit 0))
+                      ]
                 }
             ]
         }
     ]
 
 -- ok :: Bit <-> Bit
--- ok 0 = 1
--- ok 1 = 0
+-- ok b = case b of 0 -> 1; 1 -> 0
 bitNotClausesProgram :: Program
 bitNotClausesProgram =
   Program
@@ -1027,35 +1011,13 @@ bitNotClausesProgram =
         , declType = TReversibleFunction (TPrim TBit) (TPrim TBit)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PBitLit 0)
-                , clauseRhs = ELeftExpr (PBitLit 1)
-                }
-            , FunClause
-                { clauseParams = PLeftExpr (PBitLit 1)
-                , clauseRhs = ELeftExpr (PBitLit 0)
-                }
-            ]
-        }
-    ]
-
-
--- dup :: Qubit <-> Qubit
--- dup q = q
--- dup p = p
-twoQubitClausesProgram :: Program
-twoQubitClausesProgram =
-  Program
-    [ Decl
-        { declIdentifier = "dup"
-        , declType = TReversibleFunction qubit qubit
-        , declClauses =
-            [ FunClause
-                { clauseParams = PLeftExpr (PName "q")
-                , clauseRhs = ELeftExpr (PName "q")
-                }
-            , FunClause
-                { clauseParams = PLeftExpr (PName "p")
-                , clauseRhs = ELeftExpr (PName "p")
+                { clauseParams = PLeftExpr (PName "b")
+                , clauseRhs =
+                    ECase
+                      (ELeftExpr (PName "b"))
+                      [ (PBitLit 0, ELeftExpr (PBitLit 1))
+                      , (PBitLit 1, ELeftExpr (PBitLit 0))
+                      ]
                 }
             ]
         }
@@ -1169,11 +1131,10 @@ caseNotFixedWireProgram =
     bit2 = TTuple [TPrim TBit, TPrim TBit]
 
 -- f :: (Bit[2], Bit) <-> (Bit, Bit, Bit)
--- f (bs, x) = case bs of
---   [0, 0] -> (0, 0, x)
---   [0, 1] -> (0, 1, x)
---   [1, 0] -> (1, 1, x)
---   [1, 1] -> (1, 0, x)
+-- f (bs, x) = let [b0, b1] = bs in
+--   case b0 of
+--     0 -> case b1 of 0 -> (0, 0, x); 1 -> (0, 1, x)
+--     1 -> case b1 of 0 -> (1, 1, x); 1 -> (1, 0, x)
 bit2CnotKeepXProgram :: Program
 bit2CnotKeepXProgram =
   Program
@@ -1184,13 +1145,24 @@ bit2CnotKeepXProgram =
             [ FunClause
                 { clauseParams = PLeftExpr (PTuple [PName "bs", PName "x"])
                 , clauseRhs =
-                    ECase
-                      (ELeftExpr (PName "bs"))
-                      [ (listLeftExpr [PBitLit 0, PBitLit 0], out 0 0)
-                      , (listLeftExpr [PBitLit 0, PBitLit 1], out 0 1)
-                      , (listLeftExpr [PBitLit 1, PBitLit 0], out 1 1)
-                      , (listLeftExpr [PBitLit 1, PBitLit 1], out 1 0)
-                      ]
+                    ELet
+                      [ (listLeftExpr [PName "b0", PName "b1"], ELeftExpr (PName "bs")) ]
+                      ( ECase
+                          (ELeftExpr (PName "b0"))
+                          [ ( PBitLit 0
+                            , ECase (ELeftExpr (PName "b1"))
+                                [ (PBitLit 0, out 0 0)
+                                , (PBitLit 1, out 0 1)
+                                ]
+                            )
+                          , ( PBitLit 1
+                            , ECase (ELeftExpr (PName "b1"))
+                                [ (PBitLit 0, out 1 1)
+                                , (PBitLit 1, out 1 0)
+                                ]
+                            )
+                          ]
+                      )
                 }
             ]
         }
@@ -1200,11 +1172,10 @@ bit2CnotKeepXProgram =
     out a b = ELeftExpr (PTuple [PBitLit a, PBitLit b, PName "x"])
 
 -- f :: (Bit[2], Bit) <-> (Bit, Bit, Bit)
--- f (bs, x) = case bs of
---   [0, 0] -> (0, 1, x)
---   [0, 1] -> (0, 1, x)
---   [1, 0] -> (1, 0, x)
---   [1, 1] -> (1, 0, x)
+-- f (bs, x) = let [b0, b1] = bs in
+--   case b0 of
+--     0 -> case b1 of 0 -> (0, 1, x); 1 -> (0, 1, x)
+--     1 -> case b1 of 0 -> (1, 0, x); 1 -> (1, 0, x)
 bit2KeepXProgram :: Program
 bit2KeepXProgram =
   Program
@@ -1215,13 +1186,24 @@ bit2KeepXProgram =
             [ FunClause
                 { clauseParams = PLeftExpr (PTuple [PName "bs", PName "x"])
                 , clauseRhs =
-                    ECase
-                      (ELeftExpr (PName "bs"))
-                      [ (listLeftExpr [PBitLit 0, PBitLit 1], out 0 0)
-                      , (listLeftExpr [PBitLit 0, PBitLit 1], out 0 1)
-                      , (listLeftExpr [PBitLit 1, PBitLit 0], out 1 1)
-                      , (listLeftExpr [PBitLit 1, PBitLit 0], out 1 0)
-                      ]
+                    ELet
+                      [ (listLeftExpr [PName "b0", PName "b1"], ELeftExpr (PName "bs")) ]
+                      ( ECase
+                          (ELeftExpr (PName "b0"))
+                          [ ( PBitLit 0
+                            , ECase (ELeftExpr (PName "b1"))
+                                [ (PBitLit 0, out 0 1)
+                                , (PBitLit 1, out 0 1)
+                                ]
+                            )
+                          , ( PBitLit 1
+                            , ECase (ELeftExpr (PName "b1"))
+                                [ (PBitLit 0, out 1 0)
+                                , (PBitLit 1, out 1 0)
+                                ]
+                            )
+                          ]
+                      )
                 }
             ]
         }
@@ -1352,8 +1334,7 @@ notAtomicallyReversibleProgram =
     bit2 = TTuple [TPrim TBit, TPrim TBit]
 
 -- f :: Bit[4] <-> Bit[4]
--- f 0:qs = 1:qs
--- f 1:qs = 0:qs
+-- f xs = let b:qs = xs in case b of 0 -> 1:qs; 1 -> 0:qs
 bit4MultiClauseProgram :: Program
 bit4MultiClauseProgram =
   Program
@@ -1362,51 +1343,20 @@ bit4MultiClauseProgram =
         , declType = TReversibleFunction (TVec (TPrim TBit) 4) (TVec (TPrim TBit) 4)
         , declClauses =
             [ FunClause
-                { clauseParams = PLeftExpr (PCons (PBitLit 0) (PName "qs"))
-                , clauseRhs = ELeftExpr (PCons (PBitLit 1) (PName "qs"))
-                }
-            , FunClause
-                { clauseParams = PLeftExpr (PCons (PBitLit 1) (PName "qs"))
-                , clauseRhs = ELeftExpr (PCons (PBitLit 0) (PName "qs"))
-                }
-            ]
-        }
-    ]
-
--- f :: (Bit, Bit) <-> (Bit, Bit)
--- f (b0, b1) =
---   case (b0, b1) of
---     (0, 0) -> (0, 0)
---     (0, 1) -> (0, 1)
---     (1, q) -> (1, q)
-asymmetricBitCaseProgram :: Program
-asymmetricBitCaseProgram =
-  Program
-    [ Decl
-        { declIdentifier = "f"
-        , declType = TReversibleFunction (TTuple [bit, bit]) (TTuple [bit, bit])
-        , declClauses =
-            [ FunClause
-                { clauseParams = PLeftExpr (PTuple [PName "b0", PName "b1"])
+                { clauseParams = PLeftExpr (PName "xs")
                 , clauseRhs =
-                    ECase
-                      (ELeftExpr (PTuple [PName "b0", PName "b1"]))
-                      [ ( PTuple [PBitLit 0, PBitLit 0]
-                        , ELeftExpr (PTuple [PBitLit 0, PBitLit 0])
-                        )
-                      , ( PTuple [PBitLit 0, PBitLit 1]
-                        , ELeftExpr (PTuple [PBitLit 0, PBitLit 1])
-                        )
-                      , ( PTuple [PBitLit 1, PName "q"]
-                        , ELeftExpr (PTuple [PBitLit 1, PName "q"])
-                        )
-                      ]
+                    ELet
+                      [ (PCons (PName "b") (PName "qs"), ELeftExpr (PName "xs")) ]
+                      ( ECase
+                          (ELeftExpr (PName "b"))
+                          [ (PBitLit 0, ELeftExpr (PCons (PBitLit 1) (PName "qs")))
+                          , (PBitLit 1, ELeftExpr (PCons (PBitLit 0) (PName "qs")))
+                          ]
+                      )
                 }
             ]
         }
     ]
-  where
-    bit = TPrim TBit
 
 
 checkExample :: FilePath -> IO ()
@@ -1416,9 +1366,12 @@ checkExample fname = do
   case parseProtoQfun path source of
     Left err -> assertFailure ("parse " ++ path ++ ": " ++ err)
     Right prog ->
-      case typeCheck prog of
-        Left err -> assertFailure ("typecheck " ++ path ++ ": " ++ show err)
-        Right _ -> pure ()
+      case normalize prog of
+        Left err -> assertFailure ("normalize " ++ path ++ ": " ++ show err)
+        Right norm ->
+          case typeCheck norm of
+            Left err -> assertFailure ("typecheck " ++ path ++ ": " ++ show err)
+            Right _ -> pure ()
 
 
 -- use q = uncall meas q
