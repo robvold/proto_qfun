@@ -92,7 +92,8 @@ bindLeft (T.PVar name) = addLive name
 bindLeft (T.PCons h t) = bindLeft h >> bindLeft t
 bindLeft T.PNil = pure ()
 bindLeft (T.PTuple es) = mapM_ bindLeft es
-bindLeft (T.PDataType (T.LitBit _)) = modify (\s -> s { bitCount = bitCount s + 1 })
+bindLeft (T.PDataType (T.LitBit _)) = 
+  throwTC (InvalidPatternError "literal bit in pattern")
 bindLeft (T.PAppFunction name _) =
   throwTC (FunctionApplicationInPatternError name)
 bindLeft (T.PBuiltin b _) =

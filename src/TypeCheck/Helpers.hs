@@ -74,16 +74,20 @@ requireCompatible expected actual
       throwTC (TypeMismatchError expected actual)
 
 
--- Map surface prim types to TypedAST prim types.
-elabPrimType :: PrimType -> TypedAST.PrimType
-elabPrimType TBit = TypedAST.TBit
-elabPrimType TQubit = TypedAST.TQubit
+--------------------------------------------------------------------------------
+-- Elaborate types from surface AST to TypedAST
+--------------------------------------------------------------------------------
 
 -- Map surface type expressions to TypedAST.
 elabType :: TypeExpr -> TC TypedAST.TypeExpr
 elabType (TPrim p) = pure (TypedAST.TPrim (elabPrimType p))
 elabType (TVec t n) = TypedAST.TVec <$> elabType t <*> pure n
 elabType (TTuple ts) = TypedAST.TTuple <$> mapM elabType ts
+
+-- Map surface prim types to TypedAST prim types.
+elabPrimType :: PrimType -> TypedAST.PrimType
+elabPrimType TBit = TypedAST.TBit
+elabPrimType TQubit = TypedAST.TQubit
 
 -- Map surface function types to TypedAST.
 elabFunType :: FunctionTypeExpression -> TC TypedAST.FunctionTypeExpression

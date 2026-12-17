@@ -52,7 +52,6 @@ data Pattern
   | PNoArg -- pattern matching on a no-argument function, e.g. main = ...
   deriving (Eq, Show)
 
--- | An operation that already exists in HQP. Aliases such as @CX@ and @CCX@ are collapsed when the call is typed.
 data Builtin
   = BH
   | BI
