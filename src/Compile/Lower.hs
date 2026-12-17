@@ -244,10 +244,10 @@ compileCase decls scrut arm0 arm1 = do
     (zip segs0 segs1)
   when flipBit $ emitGate (at1 n w X)
   pure (VWires (w : map unloc got0))
- 
- 
+
+
 splitAtMeasures :: Int -> (Int -> Int) -> [Step] -> (QOp, [([Int], QOp)])
-splitAtMeasures width unloc = go []
+splitAtMeasures width unloc steps = go [] steps
   where
     foldOps [] = Id width
     foldOps (u : us) = foldl (>:) u us
@@ -270,16 +270,13 @@ compileArm decls w bit body = do
   flushPending
   s1 <- get
   put s0
-  let steps = take (length (csSteps s1) - length (csSteps s0)) (csSteps s1)
-  pure (leaf /= bit, csPending s1, steps, [map unloc ws | Measure ws <- steps], got)
+  let steps = reverse $ take (length (csSteps s1) - length (csSteps s0)) (csSteps s1)
+  pure (steps, got)  
   where 
     shiftWires wireNum = modify $ \s ->
       s {csEnv = Map.map (go wireNum) (csEnv s)}
     go wireNum (VWires xs) =
       VWires [if i > wireNum then i - 1 else i | i <- xs, i /= wireNum]
-    loc i = if i > w then i - 1 else i -- localize the wires to new wire numbers
-    unloc i = if i >= w then i + 1 else i -- unlocalize the wires
-
 
 
 stripBitExpr :: T.Expr -> Comp (Bit, T.Expr)
