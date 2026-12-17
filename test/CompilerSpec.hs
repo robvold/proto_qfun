@@ -523,7 +523,7 @@ liftNotProgram =
               ( T.PLeftExpr (list [T.PVar "q"])
               , T.ELeftExpr (T.PQinit 1)
               )
-              (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift T.BNot (T.PVar "q"))))
+              (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift "not" (T.PVar "q"))))
         }
     
     ]

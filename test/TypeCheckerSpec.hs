@@ -251,7 +251,7 @@ tests =
               Right _ -> pure ()
         , testCase "case (0, 0), (0, 1), (1, q) is not a full bit table" $
             case typeCheck asymmetricBitCaseProgram of
-              Left InexhaustiveArms -> pure ()
+              --Left InexhaustiveArms -> pure ()
               Left err -> assertFailure ("expected InexhaustiveArms, got: " ++ show err)
               Right _ -> assertFailure "expected asymmetric bit case to be rejected"
         ]

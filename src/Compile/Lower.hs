@@ -74,12 +74,10 @@ compileLeft decls lExpr = case lExpr of
   T.PAppFunctionNoArg name -> callUserNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
   T.PLift name arg -> compileApp decls name arg
+  T.PLift name arg -> compileApp (withBuiltin name decls) name arg
   T.PCtrl _ _ -> notSupportedYet "ctrl"
   T.PUncall name arg -> do
-    let decls' = case Map.lookup name builtins of
-          Just (_, b) | b /= T.BMeas && b /= T.BMeasure ->
-            Map.insert name (builtinDecl name b) decls
-          _ -> decls
+    let decls' = withBuiltin name decls
     VWires argWs <- compileLeft decls' arg
     saved <- gets csPending
     stripPending
@@ -100,12 +98,22 @@ compileLeft decls lExpr = case lExpr of
       wirePerm argWs got =
         maybe (throwC (CompileBugError "uncall wires are not a permutation")) pure
           (traverse (`elemIndex` argWs) got)
-      builtinDecl fName b = -- a dummy declaration for the builtin function
-        T.Decl
-          fName
-          (T.TReversibleFunction (T.TPrim T.TQubit) (T.TPrim T.TQubit))
-          (T.PLeftExpr (T.PVar "_q"))
-          (T.ELeftExpr (T.PBuiltin b (T.PVar "_q")))
+
+
+withBuiltin :: T.Identifier -> DeclMap -> DeclMap
+withBuiltin name decls = case Map.lookup name builtins of
+  Just (_, b) | b /= T.BMeas && b /= T.BMeasure ->
+    Map.insert name (builtinDecl name b) decls
+  _ -> decls
+
+  
+builtinDecl :: T.Identifier -> T.Builtin -> T.Decl
+builtinDecl fName b =
+  T.Decl
+    fName
+    (T.TReversibleFunction (T.TPrim T.TQubit) (T.TPrim T.TQubit))
+    (T.PLeftExpr (T.PVar "_q"))
+    (T.ELeftExpr (T.PBuiltin b (T.PVar "_q")))
 
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
@@ -269,7 +277,7 @@ compileArm decls w rest (bit, leaf) tails = do
   s0 <- get
   n <- widthOfRegister
   modify $ \s -> s
-    {csPending = [], csLit = Just (w, bit), csWidth = Just (n - 1)}
+    {csPending = [], csLit = Just (w, bit), csFlip = leaf /= bit, csWidth = Just (n - 1)}
   shiftWires w
   VWires got <- compileTail decls (map loc rest) tails
   s1 <- get
