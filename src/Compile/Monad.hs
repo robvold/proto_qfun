@@ -41,11 +41,10 @@ data CompState = CompState
   , csPending :: [QOp] -- left-to-right gate order not yet in an HQP Step
   , csSteps :: [Step] -- newest at head, will be reversed at the end
   , csLit :: Maybe (Int, Bit) -- scrutinee wire and pattern bit, set while an arm compiles
-  , csFlip :: Bool -- a body literal differed from the pattern bit
   }
 
 emptyState :: CompState
-emptyState = CompState Map.empty Nothing [] [] Nothing False
+emptyState = CompState Map.empty Nothing [] [] Nothing
 
 -- | Same shape as @TC@: state over @Either@ errors.
 type Comp a = StateT CompState (Either CompileError) a
