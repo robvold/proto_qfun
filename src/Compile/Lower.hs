@@ -38,11 +38,7 @@ compileExpr decls expr = case expr of
     val <- compileExpr decls rhs
     bindPattern pat val
     compileExpr decls body
-  T.ECase scrut arm0 arm1 ->
-    compileCase decls scrut
-      [ (T.PDataType (T.LitBit (Bit False)), arm0)
-      , (T.PDataType (T.LitBit (Bit True)), arm1)
-      ]
+  T.ECase scrut arm0 arm1 -> compileCase decls scrut arm0 arm1
   T.ELeftExpr le -> compileLeft decls le
 
 compileLeft :: DeclMap -> T.LeftExpr -> Comp Value
@@ -215,10 +211,38 @@ measureWires ws = do
 -- Case compilation
 ------------------------------------------------------------------------
 
-compileCase :: DeclMap -> T.Expr -> [(T.LeftExpr, T.Expr)] -> Comp Value
-compileCase decls scrut arms = do
+compileCase :: DeclMap -> T.Expr -> T.Expr -> T.Expr -> Comp Value
+compileCase decls scrut arm0 arm1 = do
   VWires ws <- compileExpr decls scrut
-  compileBits decls ws arms
+  w <- case ws of
+    [wire] -> pure wire
+    _ -> throwC (InvalidCaseError "case scrutinee must be a single bit wire")
+  (b0, body0) <- stripBitExpr arm0
+  (b1, body1) <- stripBitExpr arm1
+  when (b0 == b1) $
+    throwC (InvalidCaseError "arms disagree on the scrutinee flip")
+  (steps0, got0) <- compileArm decls w (Bit False) body0
+  (steps1, got1) <- compileArm decls w (Bit True) body1
+  n <- widthOfRegister
+  when (sort got0 /= sort got1) $
+    throwC (InvalidCaseError "case arms return different wires")
+  let unloc i = if i >= w then i + 1 else i
+      flipBit = b0 == Bit True
+      p = [maybe i id (lookup i (zip got0 got1)) | i <- [0 .. n - 2]]
+      steps1' = steps1 ++ [Unitary (Permute p) | p /= [0 .. n - 2]]
+      (u0First, segs0) = splitAtMeasures (n - 1) unloc steps0
+      (u1First, segs1) = splitAtMeasures (n - 1) unloc steps1'
+  when (map fst segs0 /= map fst segs1) $
+    throwC (InvalidCaseError "case arms measure different wires")
+  emitBranch n w u0First u1First
+  mapM_
+    (\((ms, u0), (_, u1)) -> do
+        flushPending
+        emitStep (Measure ms)
+        emitBranch n w u0 u1)
+    (zip segs0 segs1)
+  when flipBit $ emitGate (at1 n w X)
+  pure (VWires (w : map unloc got0))
  
 compileBits :: DeclMap -> [Int] -> [(T.LeftExpr, T.Expr)] -> Comp Value
 compileBits _ [] _ = throwC (InvalidCaseError "empty case")
