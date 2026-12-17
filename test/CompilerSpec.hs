@@ -322,8 +322,8 @@ conditionalSwapProgramHQP :: HQP.Program
 conditionalSwapProgramHQP =
   [ HQP.Unitary (HQP.Compose (at1 3 0 HQP.H) (at1 3 1 HQP.X))
   , HQP.Measure [0]
-  , HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Permute [1, 0]))
   , HQP.Measure [1, 2]
+  , HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Permute [1, 0]))
   ]
 
 
