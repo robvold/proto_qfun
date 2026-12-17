@@ -73,7 +73,6 @@ compileLeft decls lExpr = case lExpr of
   T.PBuiltin b arg -> compileBuiltin decls b arg
   T.PAppFunctionNoArg name -> callUserNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
-  T.PLift name arg -> compileApp decls name arg
   T.PLift name arg -> compileApp (withBuiltin name decls) name arg
   T.PCtrl _ _ -> notSupportedYet "ctrl"
   T.PUncall name arg -> do
@@ -277,7 +276,7 @@ compileArm decls w rest (bit, leaf) tails = do
   s0 <- get
   n <- widthOfRegister
   modify $ \s -> s
-    {csPending = [], csLit = Just (w, bit), csFlip = leaf /= bit, csWidth = Just (n - 1)}
+    {csPending = [], csLit = Just (w, bit), csWidth = Just (n - 1)}
   shiftWires w
   VWires got <- compileTail decls (map loc rest) tails
   s1 <- get
