@@ -81,7 +81,13 @@ addVariable name ty = do
 resetVariables :: TC ()
 resetVariables =
   modify (\s -> s { variables = mempty })
+  
 
+extractBitArms :: [(LeftExpr, Expr)] -> TC (Expr, Expr)
+extractBitArms [] = throwTC EmptyCaseError
+extractBitArms [(PBitLit 0, arm0), (PBitLit 1, arm1)] = pure (arm0, arm1)
+extractBitArms [(PBitLit 1, arm1), (PBitLit 0, arm0)] = pure (arm0, arm1) -- Should never happen due to normalization
+extractBitArms _ = throwTC (InvalidPatternError "core case requires 0 and 1 arms")
 
 --------------------------------------------------------------------------------
 -- Bind patterns
@@ -174,9 +180,9 @@ checkExpr expected (ECase scrut arms) = do
   pure (TypedAST.ECase scrut' arm0' arm1')
 
 checkCaseArm :: TypeExpr -> Expr -> TC TypedAST.Expr
-checkCaseArm expected body = do
+checkCaseArm expectedType body = do
   saved <- gets variables
-  body' <- checkExpr expected body
+  body' <- checkExpr expectedType body
   modify (\s -> s { variables = saved })
   pure body'
 
@@ -324,11 +330,6 @@ synthCaseArm body = do
   modify (\s -> s { variables = saved })
   pure (ty, body')
 
-extractBitArms :: [(LeftExpr, Expr)] -> TC (Expr, Expr)
-extractBitArms [] = throwTC EmptyCaseError
-extractBitArms [(PBitLit 0, arm0), (PBitLit 1, arm1)] = pure (arm0, arm1)
-extractBitArms [(PBitLit 1, arm1), (PBitLit 0, arm0)] = pure (arm0, arm1)
-extractBitArms _ = throwTC (InvalidPatternError "core case requires 0 and 1 arms")
 
 -- Resolve a bare name as a bound variable, nullary data, or nullary function.
 resolveName :: Identifier -> TC (TypeExpr, TypedAST.LeftExpr)

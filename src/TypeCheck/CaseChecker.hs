@@ -10,18 +10,11 @@ import TypeCheck.Monad (TC, TCState (..), throwTC)
 import TypedAST
 import Types (Bit (..))
 
---------------------------------------------------------------------------------
--- Exported functions
---------------------------------------------------------------------------------
 
 checkDeclCoverage :: Decl -> TC Decl
 checkDeclCoverage decl = do
   rhs' <- checkResult (declRhs decl)
   pure decl { declRhs = rhs' }
-
---------------------------------------------------------------------------------
--- Exhaustive and orthogonality checking of RHS/expression coverage
---------------------------------------------------------------------------------
 
 checkResult :: Expr -> TC Expr
 checkResult rhs = do
@@ -119,7 +112,12 @@ reduceExpr (ECase scrut arm0 arm1) = do
     _ -> ECase scrut' <$> reduceExpr arm0 <*> reduceExpr arm1
 
 reduceLeft :: LeftExpr -> TC LeftExpr
-reduceLeft (PBuiltin b arg) = PBuiltin b <$> reduceLeft arg
+reduceLeft (PBuiltin b arg) = do
+  arg' <- reduceLeft arg
+  case (b, arg') of
+    (BNot, PDataType (LitBit (Bit x))) -> 
+      pure (PDataType (LitBit (Bit (not x))))
+    _ -> pure (PBuiltin b arg')
 reduceLeft (PAppFunction name arg) = do
   arg' <- reduceLeft arg
   clause <- gets (M.lookup name . definedClauses)
