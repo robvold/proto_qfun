@@ -17,6 +17,7 @@ import Compile.Monad
     Value (..),
     bindName,
     emitGate,
+    emitBranch,
     emitStep,
     flushPending,
     widthOfRegister,
@@ -244,65 +245,29 @@ compileCase decls scrut arm0 arm1 = do
   when flipBit $ emitGate (at1 n w X)
   pure (VWires (w : map unloc got0))
  
-compileBits :: DeclMap -> [Int] -> [(T.LeftExpr, T.Expr)] -> Comp Value
-compileBits _ [] _ = throwC (InvalidCaseError "empty case")
-compileBits decls (w : rest) arms = compileOneCase decls w rest arms
-
-compileOneCase :: DeclMap -> Int -> [Int] -> [(T.LeftExpr, T.Expr)] -> Comp Value
-compileOneCase decls w rest arms = do
-  stripped <- mapM stripArm arms
-  (leaf0, tails0) <- armWithPatBit (Bit False) stripped
-  (leaf1, tails1) <- armWithPatBit (Bit True) stripped
-  (f0, g0, s0, meas0, got0) <- compileArm decls w rest (Bit False, leaf0) tails0
-  (f1, g1, s1, meas1, got1) <- compileArm decls w rest (Bit True, leaf1) tails1
-  when (f0 /= f1) $ throwC (InvalidCaseError "arms disagree on the scrutinee flip")
-  n <- widthOfRegister
-  when (sort got0 /= sort got1) $
-    throwC (InvalidCaseError "case arms return different wires")
-  let p  = [maybe i id (lookup i (zip got0 got1)) | i <- [0..n-2]]
-      u0 = foldArm n g0 s0
-      u1 = foldArm n (g1 ++ [Permute p | p /= [0..n-2]]) s1
-      bothIdle = u0 == Id (n - 1) && u1 == Id (n - 1)
-      front = w : [i | i <- [0 .. n - 1], i /= w] -- move the scrutinee wire to the front
-      circuit
-        | bothIdle = Id n
-        | w == 0 = DirectSum u0 u1
-        | otherwise = Permute front >: DirectSum u0 u1 >: Permute (invertPerm front)
-  unless bothIdle $ emitGate circuit
-  when f0 $ emitGate (at1 n w X)
-  when (meas0 /= meas1) $
-    throwC (InvalidCaseError "case arms measure different wires")
-  unless (null meas0) $ do
-    flushPending
-    mapM_ (emitStep . Measure) (reverse meas0)
-  pure (VWires (w : map unloc got0))
-  where 
-    unloc i = if i >= w then i + 1 else i
-    foldArm n gs st =
-      case (reverse [u | Unitary u <- st]) ++ gs of
-        [] -> Id (n - 1)
-        p : ps -> foldl (>:) p ps
-
-armWithPatBit :: Bit -> [(Bit, Bit, Maybe T.LeftExpr, T.Expr)] -> Comp (Bit, [(Maybe T.LeftExpr, T.Expr)])
-armWithPatBit bit rows = case [(leafBit, tailPat, e) | (patBit, leafBit, tailPat, e) <- rows, patBit == bit] of
-  [] -> throwC (InvalidCaseError "case needs a 0 arm and a 1 arm")
-  first : rest ->
-    let rows' = first : rest -- rows with correct pattern bit
-        (strippedLeafBit, _, _) = first
-     in if all (\(l, _, _) -> l == strippedLeafBit) rows'
-          then pure (strippedLeafBit, [(tailPat, e) | (_, tailPat, e) <- rows'])
-          else throwC (InvalidCaseError "scrutinee bit differs inside one arm") 
-          -- Allowed by TC, but not here due to difficulties in compiling
+ 
+splitAtMeasures :: Int -> (Int -> Int) -> [Step] -> (QOp, [([Int], QOp)])
+splitAtMeasures width unloc = go []
+  where
+    foldOps [] = Id width
+    foldOps (u : us) = foldl (>:) u us
+    go acc [] = (foldOps (reverse acc), [])
+    go acc (Unitary u : rest) = go (u : acc) rest
+    go acc (Measure ws : rest) =
+      let (nextU, tailSegs) = go [] rest
+       in (foldOps (reverse acc), (map unloc ws, nextU) : tailSegs)
+    go acc (_ : rest) = go acc rest
 
 
-compileArm :: DeclMap -> Int -> [Int] -> (Bit, Bit) -> [(Maybe T.LeftExpr, T.Expr)] -> Comp (Bool, [QOp], [Step], [[Int]], [Int])
-compileArm decls w rest (bit, leaf) tails = do
+compileArm :: DeclMap -> Int -> Bit -> T.Expr -> Comp ([Step], [Int])
+compileArm decls w bit body = do
   s0 <- get
   n <- widthOfRegister
   modify $ \s -> s
     {csPending = [], csLit = Just (w, bit), csWidth = Just (n - 1)}
   shiftWires w
-  VWires got <- compileTail decls (map loc rest) tails
+  VWires got <- compileExpr decls body
+  flushPending
   s1 <- get
   put s0
   let steps = take (length (csSteps s1) - length (csSteps s0)) (csSteps s1)
@@ -315,31 +280,7 @@ compileArm decls w rest (bit, leaf) tails = do
     loc i = if i > w then i - 1 else i -- localize the wires to new wire numbers
     unloc i = if i >= w then i + 1 else i -- unlocalize the wires
 
-compileTail :: DeclMap -> [Int] -> [(Maybe T.LeftExpr, T.Expr)] -> Comp Value
-compileTail decls _ [(Nothing, body)] =
-  compileExpr decls body
-compileTail decls rest [(Just tp, body)] | allVars tp = do
-  bindLeft tp (VWires rest)
-  compileExpr decls body
-  where 
-    allVars (T.PVar _) = True
-    allVars T.PNil = True
-    allVars (T.PCons a b) = allVars a && allVars b
-    allVars _ = False
-compileTail decls rest rows = do
-  modify $ \s -> s {csLit = Nothing}
-  compileBits decls rest [(maybe T.PNil id tailPat, body) | (tailPat, body) <- rows]
 
--- stripArm strips a bit-literal from the pattern and the leaf-expression 
-stripArm :: (T.LeftExpr, T.Expr) -> Comp (Bit, Bit, Maybe T.LeftExpr, T.Expr)
-stripArm (pat, body) = case stripBitPattern pat of
-  Nothing -> throwC (InvalidCaseError "case arm pattern is not a bit")
-  Just (patBit, T.PNil) -> do
-    (leaf, body') <- stripBitExpr body
-    pure (patBit, leaf, Nothing, body')
-  Just (patBit, rest) -> do
-    (leaf, body') <- stripBitExpr body
-    pure (patBit, leaf, Just rest, body')
 
 stripBitExpr :: T.Expr -> Comp (Bit, T.Expr)
 stripBitExpr (T.ELetExpr binding body) = do
