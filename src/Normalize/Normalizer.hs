@@ -48,9 +48,10 @@ normCase scrut [(PBitLit 0, e0), (PBitLit 1, e1)] =
   pure (ECase scrut [(PBitLit 0, e0), (PBitLit 1, e1)])
 normCase scrut [(PBitLit 1, e1), (PBitLit 0, e0)] =
   pure (ECase scrut [(PBitLit 0, e0), (PBitLit 1, e1)])
-normCase scrut ((pat0, body0) : rest) = do
+normCase scrut arms = do
+  let pat0 = fst (head arms)
   (letPat, bitVars) <- patternTemplate pat0
-  rows <- mapM (\(p, body) -> (,) <$> extractBits pat0 p <*> pure body) ((pat0, body0) : rest)
+  rows <- mapM (\(p, body) -> (,) <$> (extractBits pat0 p) <*> pure body) arms
   ELet [(letPat, scrut)] <$> nestBits bitVars rows
 
 -- | Replace bit literals in a pattern with fresh names, returning the let
