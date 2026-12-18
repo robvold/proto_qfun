@@ -13,13 +13,15 @@ module Compile.Monad (
   bindName,
   widthOfRegister,
   buildDeclMap,
+  emitBranch,
 ) where
 
 import Control.Monad (unless, when)
 import Control.Monad.State (StateT, evalStateT, gets, modify, lift)
 import qualified Data.Map as Map
 import Compile.Error (CompileError (..))
-import HQP.QOp.Syntax (QOp, Step (..), (>:))
+import HQP.QOp.Syntax (QOp(..), Step (..), (>:))
+import Compile.Helpers (invertPerm)
 import qualified TypedAST as T
 import Types (Bit)
 
@@ -41,11 +43,10 @@ data CompState = CompState
   , csPending :: [QOp] -- left-to-right gate order not yet in an HQP Step
   , csSteps :: [Step] -- newest at head, will be reversed at the end
   , csLit :: Maybe (Int, Bit) -- scrutinee wire and pattern bit, set while an arm compiles
-  , csFlip :: Bool -- a body literal differed from the pattern bit
   }
 
 emptyState :: CompState
-emptyState = CompState Map.empty Nothing [] [] Nothing False
+emptyState = CompState Map.empty Nothing [] [] Nothing
 
 -- | Same shape as @TC@: state over @Either@ errors.
 type Comp a = StateT CompState (Either CompileError) a
@@ -90,3 +91,11 @@ widthOfRegister =
   gets csWidth >>= \case
     Just n -> pure n
     Nothing -> throwC (InvalidOpError "gate used before qinit")
+
+emitBranch :: Int -> Int -> QOp -> QOp -> Comp ()
+emitBranch n w u0 u1
+  | u0 == Id (n - 1) && u1 == Id (n - 1) = pure ()
+  | w == 0 = emitGate (DirectSum u0 u1)
+  | otherwise =
+      let front = w : [i | i <- [0 .. n - 1], i /= w]
+       in emitGate (Permute front >: DirectSum u0 u1 >: Permute (invertPerm front))

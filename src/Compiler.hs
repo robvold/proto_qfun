@@ -31,10 +31,8 @@ compile prog = runComp $ do
   flushPending
   reverse <$> gets csSteps
 
--- | Require @main@ to be a single nullary clause; return its RHS.
+-- | Require @main@ to be a nullary declaration, and return its body
 mainBody :: T.Decl -> Comp T.Expr
-mainBody decl = case T.declClauses decl of
-  [T.FunClause {T.clauseParams = T.PNoArg, T.clauseRhs = rhs}] ->
-    pure rhs
-  _ ->
-    throwC MainNotNullaryError
+mainBody decl = case T.declParam decl of
+  T.PNoArg -> pure (T.declRhs decl)
+  _ -> throwC MainNotNullaryError

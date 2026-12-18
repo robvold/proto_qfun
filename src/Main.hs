@@ -4,6 +4,7 @@ import Compile.Eval (evalOutcomes, evalProgram)
 import Compiler (compile)
 import HQP.PrettyPrint (showProgram)
 import HQP.QOp.Syntax (Program) 
+import Normalize.Normalizer (normalize)
 import Parser (parseProtoQfun)
 import System.Directory (doesFileExist)
 import System.Environment
@@ -32,7 +33,8 @@ runFile fname printCirc = do
   unless exists $ failure ("File not found: " ++ fname)
   source <- readFile fname
   prog <- finish $ parseProtoQfun fname source
-  typed <- finish $ first (\e -> "Type error: " ++ show e) (typeCheck prog)
+  norm <- finish $ first (\e -> "Normalize error: " ++ show e) (normalize prog)
+  typed <- finish $ first (\e -> "Type error: " ++ show e) (typeCheck norm)
   hqp <- finish $ first (\e -> "Compile error: " ++ show e) (compile typed)
   putStrLn =<< resultText printCirc hqp
 

@@ -4,8 +4,7 @@ module TypeCheck.Checker (
 
 import AST 
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType, elabType, nestLets)
-import TypeCheck.CaseChecker (checkPatternCoverage)
+import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType)
 import TypeCheck.Error (FunctionArity (..), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..))
@@ -16,26 +15,31 @@ checkDecl :: Decl -> TC TypedAST.Decl
 checkDecl decl = do
   let funTy = declType decl
   funTy' <- elabFunType funTy
-  clauses <- mapM (checkFunClause (declInputType funTy) (declOutputType funTy)) (declClauses decl)
-  modify $ \s -> s { definedClauses = Map.insert (declIdentifier decl) clauses (definedClauses s) }
-  pure
-    TypedAST.Decl
-      { TypedAST.declIdentifier = declIdentifier decl
-      , TypedAST.declType = funTy'
-      , TypedAST.declClauses = clauses
-      }
+  case declClauses decl of
+    [clause] -> do
+      (param, rhs) <- checkFunClause (declInputType funTy) (declOutputType funTy) clause
+      modify $ \s -> s { definedClauses = Map.insert (declIdentifier decl) (param, rhs) (definedClauses s) }
+      pure
+        TypedAST.Decl
+          { TypedAST.declIdentifier = declIdentifier decl
+          , TypedAST.declType = funTy'
+          , TypedAST.declParam = param
+          , TypedAST.declRhs = rhs
+          }
+    _ ->
+      throwTC (InvalidPatternError ("expected normalized single-clause declaration: " ++ declIdentifier decl))
 
 
-checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC TypedAST.FunClause
+checkFunClause :: Maybe TypeExpr -> TypeExpr -> FunClause -> TC (TypedAST.Pattern, TypedAST.Expr)
 checkFunClause inputType outputType clause = do
   resetVariables
   params <- bindPattern inputType (clauseParams clause) -- binds params into variables
   rhs <- checkExpr outputType (clauseRhs clause)
-  pure
-    TypedAST.FunClause
-      { TypedAST.clauseParams = params
-      , TypedAST.clauseRhs = rhs
-      }
+  pure (params, rhs)
+
+--------------------------------------------------------------------------------
+-- Helpers
+--------------------------------------------------------------------------------
 
 declInputType :: FunctionTypeExpression -> Maybe TypeExpr
 declInputType (TNonReversibleFunctionNoArg _) = Nothing
@@ -77,7 +81,17 @@ addVariable name ty = do
 resetVariables :: TC ()
 resetVariables =
   modify (\s -> s { variables = mempty })
+  
 
+extractBitArms :: [(LeftExpr, Expr)] -> TC (Expr, Expr)
+extractBitArms [] = throwTC EmptyCaseError
+extractBitArms [(PBitLit 0, arm0), (PBitLit 1, arm1)] = pure (arm0, arm1)
+extractBitArms [(PBitLit 1, arm1), (PBitLit 0, arm0)] = pure (arm0, arm1) -- Should never happen due to normalization
+extractBitArms _ = throwTC (InvalidPatternError "core case requires 0 and 1 arms")
+
+--------------------------------------------------------------------------------
+-- Bind patterns
+--------------------------------------------------------------------------------
 
 -- Match clause pattern against the function's input type (Nothing = nullary).
 -- Binds variables and returns the elaborated TypedAST pattern.
@@ -130,49 +144,47 @@ bindLeftPattern _ (PCons _ _) =
   throwTC (InvalidPatternError "list pattern used at non-vector type")
 bindLeftPattern _ PNil =
   throwTC (InvalidPatternError "list pattern used at non-vector type")
-bindLeftPattern (TPrim TBit) (PBitLit n)
-  | n == 0 =
-      pure (TypedAST.PDataType (TypedAST.LitBit (Bit False)))
-  | n == 1 =
-      pure (TypedAST.PDataType (TypedAST.LitBit (Bit True)))
-  | otherwise =
-      throwTC (InvalidPatternError "Bit literal must be 0 or 1")
 bindLeftPattern _ (PBitLit _) =
-  throwTC (InvalidPatternError "literal pattern at incompatible type")
+  throwTC (InvalidPatternError "bit literal is not allowed in a binding pattern")
 bindLeftPattern _ (PQinit _) =
   throwTC (InvalidPatternError "qinit is not allowed in a pattern")
 -- Function application is not allowed in patterns
 bindLeftPattern _ (PApply _ _) =
   throwTC (InvalidPatternError "function application not allowed in patterns")
 
+--------------------------------------------------------------------------------
+-- Check expressions
+--------------------------------------------------------------------------------
+
 -- Check an expression against an expected type (also build TypedAST).
 checkExpr :: TypeExpr -> Expr -> TC TypedAST.Expr
 checkExpr expected (ELeftExpr le) =
   TypedAST.ELeftExpr <$> checkLeftExpr expected le
--- Let: synth each RHS, bind pattern at that type, then check body.
-checkExpr expected (ELet bindings body) = do
-  bindings' <- mapM checkLetBinding bindings
+-- Let: synth RHS, bind pattern at that type, then check body.
+checkExpr expected (ELet [binding] body) = do
+  binding' <- checkLetBinding binding
   body' <- checkExpr expected body
-  pure (nestLets bindings' body')
+  pure (TypedAST.ELetExpr binding' body')
+checkExpr _ (ELet _ _) =
+  throwTC (InvalidPatternError "expected normalized single-binding let")
 -- Case: synth scrutinee, bind each arm pattern, check body at expected type.
 -- Qubit opacity via pattern rules (no forbidQubitMatch); register split on vectors still ok.
 checkExpr _ (ECase _ []) =
   throwTC EmptyCaseError
 checkExpr expected (ECase scrut arms) = do
   (scrutTy, scrut') <- synthExpr scrut
-  arms' <- mapM (checkCaseArm scrutTy expected) arms
-  ty' <- elabType scrutTy
-  checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
-  pure (TypedAST.ECase scrut' arms')
+  requireCompatible (TPrim TBit) scrutTy
+  (arm0, arm1) <- extractBitArms arms
+  arm0' <- checkCaseArm expected arm0
+  arm1' <- checkCaseArm expected arm1
+  pure (TypedAST.ECase scrut' arm0' arm1')
 
--- One case arm: bind pattern vars for the body only, then restore variables.
-checkCaseArm :: TypeExpr -> TypeExpr -> (LeftExpr, Expr) -> TC (TypedAST.LeftExpr, TypedAST.Expr)
-checkCaseArm scrutTy expected (pat, body) = do
+checkCaseArm :: TypeExpr -> Expr -> TC TypedAST.Expr
+checkCaseArm expectedType body = do
   saved <- gets variables
-  pat' <- bindLeftPattern scrutTy pat
-  body' <- checkExpr expected body
+  body' <- checkExpr expectedType body
   modify (\s -> s { variables = saved })
-  pure (pat', body')
+  pure body'
 
 -- Synth RHS type, bind the let pattern into variables, return TypedAST binding.
 checkLetBinding :: (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
@@ -180,85 +192,6 @@ checkLetBinding (pat, rhs) = do
   (ty, rhs') <- synthExpr rhs
   pat' <- bindLeftPattern ty pat
   pure (TypedAST.PLeftExpr pat', rhs')
-
--- Infer the type of an expression.
-synthExpr :: Expr -> TC (TypeExpr, TypedAST.Expr)
-synthExpr (ELeftExpr le) = do
-  (ty, le') <- synthLeftExpr le
-  pure (ty, TypedAST.ELeftExpr le')
-synthExpr (ELet bindings body) = do
-  bindings' <- mapM checkLetBinding bindings
-  (ty, body') <- synthExpr body
-  pure (ty, nestLets bindings' body')
-synthExpr (ECase scrut arms) = do
-  (scrutTy, scrut') <- synthExpr scrut
-  case arms of
-    [] ->
-      throwTC EmptyCaseError
-    ((pat, body) : rest) -> do
-      (resultTy, firstArm) <- synthCaseArm scrutTy pat body -- Checks first arm
-      restArms <- mapM (checkCaseArm scrutTy resultTy) rest -- Checks arms agains type of first arm
-      let arms' = firstArm : restArms
-      ty' <- elabType scrutTy
-      checkPatternCoverage (Just ty') (map (TypedAST.PLeftExpr . fst) arms')
-      pure (resultTy, TypedAST.ECase scrut' arms')
-
-synthCaseArm :: TypeExpr -> LeftExpr -> Expr -> TC (TypeExpr, (TypedAST.LeftExpr, TypedAST.Expr))
-synthCaseArm scrutTy pat body = do
-  saved <- gets variables
-  pat' <- bindLeftPattern scrutTy pat --Typen til condition blir binda med pattern. 
-  (ty, body') <- synthExpr body
-  modify (\s -> s { variables = saved })
-  pure (ty, (pat', body')) -- Returns the type of the (right hand side) of the case arm
-
--- Resolve a bare name as a bound variable, nullary data, or nullary function.
-resolveName :: Identifier -> TC (TypeExpr, TypedAST.LeftExpr)
-resolveName name = do
-  vars <- gets variables
-  case Map.lookup name vars of
-    (Just ty) ->
-      pure (ty, TypedAST.PVar name)
-    (Nothing) ->
-      checkCallResult name Nothing
-
--- Synthesize the type of a left-expression (also build TypedAST).
-synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
-synthLeftExpr (PQinit n) =
-  pure (TVec (TPrim TQubit) n, TypedAST.PQinit n)
-synthLeftExpr (PName name) =
-  resolveName name
-synthLeftExpr (PApply callee arg) =
-  checkApply callee arg
-synthLeftExpr (PBitLit 0) =
-  pure (TPrim TBit, TypedAST.PDataType (TypedAST.LitBit (Bit False)))
-synthLeftExpr (PBitLit 1) =
-  pure (TPrim TBit, TypedAST.PDataType (TypedAST.LitBit (Bit True)))
-synthLeftExpr (PBitLit _) =
-  throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
-synthLeftExpr (PTuple es) = do
-  pairs <- mapM synthLeftExpr es
-  pure (TTuple (map fst pairs), TypedAST.PTuple (map snd pairs))
-synthLeftExpr PNil =
-  throwTC (CannotSynthesizeError "empty list without expected type")
-synthLeftExpr (PCons e es) = do
-  (elemTy, e') <- synthLeftExpr e
-  (ty, es') <- synthConsTail elemTy 1 es
-  pure (ty, TypedAST.PCons e' es')
-
-synthConsTail :: TypeExpr -> Integer -> LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
-synthConsTail elemTy n PNil =
-  pure (TVec elemTy n, TypedAST.PNil)
-synthConsTail elemTy n (PCons e es) = do
-  e' <- checkLeftExpr elemTy e
-  (ty, es') <- synthConsTail elemTy (n + 1) es
-  pure (ty, TypedAST.PCons e' es')
-synthConsTail elemTy n rest = do
-  (restTy, rest') <- synthLeftExpr rest
-  case restTy of
-    TVec e k | e == elemTy ->
-      pure (TVec elemTy (n + k), rest')
-    _ ->
-      throwTC (CannotSynthesizeError "list tail must be a vector of the same element type")
 
 
 -- Check a left-expression against an expected type.
@@ -363,8 +296,86 @@ checkCallResult name mArg = do
           throwTC (FunctionArityError name NoArguments OneArgument)
         (_, _) ->
           throwTC (FunctionArityError name OneArgument NoArguments)
+  where 
+    appNode fun argument = case Map.lookup fun builtins of
+      Just (_, tag) -> TypedAST.PBuiltin tag argument
+      _ -> TypedAST.PAppFunction fun argument
 
-appNode :: Identifier -> TypedAST.LeftExpr -> TypedAST.LeftExpr
-appNode fun argNode = case Map.lookup fun builtins of
-  Just (_, tag) -> TypedAST.PBuiltin tag argNode
-  _ -> TypedAST.PAppFunction fun argNode
+--------------------------------------------------------------------------------
+-- Synthesize/Infer types
+--------------------------------------------------------------------------------
+
+synthExpr :: Expr -> TC (TypeExpr, TypedAST.Expr)
+synthExpr (ELeftExpr le) = do
+  (ty, le') <- synthLeftExpr le
+  pure (ty, TypedAST.ELeftExpr le')
+synthExpr (ELet [binding] body) = do
+  binding' <- checkLetBinding binding
+  (ty, body') <- synthExpr body
+  pure (ty, TypedAST.ELetExpr binding' body')
+synthExpr (ELet _ _) =
+  throwTC (InvalidPatternError "expected normalized single-binding let")
+synthExpr (ECase scrut arms) = do
+  (scrutTy, scrut') <- synthExpr scrut
+  requireCompatible (TPrim TBit) scrutTy
+  (arm0, arm1) <- extractBitArms arms
+  (resultTy, arm0') <- synthCaseArm arm0
+  arm1' <- checkCaseArm resultTy arm1
+  pure (resultTy, TypedAST.ECase scrut' arm0' arm1')
+
+synthCaseArm :: Expr -> TC (TypeExpr, TypedAST.Expr)
+synthCaseArm body = do
+  saved <- gets variables
+  (ty, body') <- synthExpr body
+  modify (\s -> s { variables = saved })
+  pure (ty, body')
+
+
+-- Resolve a bare name as a bound variable, nullary data, or nullary function.
+resolveName :: Identifier -> TC (TypeExpr, TypedAST.LeftExpr)
+resolveName name = do
+  vars <- gets variables
+  case Map.lookup name vars of
+    (Just ty) ->
+      pure (ty, TypedAST.PVar name)
+    (Nothing) ->
+      checkCallResult name Nothing
+
+-- Synthesize the type of a left-expression (also build TypedAST).
+synthLeftExpr :: LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
+synthLeftExpr (PQinit n) =
+  pure (TVec (TPrim TQubit) n, TypedAST.PQinit n)
+synthLeftExpr (PName name) =
+  resolveName name
+synthLeftExpr (PApply callee arg) =
+  checkApply callee arg
+synthLeftExpr (PBitLit 0) =
+  pure (TPrim TBit, TypedAST.PDataType (TypedAST.LitBit (Bit False)))
+synthLeftExpr (PBitLit 1) =
+  pure (TPrim TBit, TypedAST.PDataType (TypedAST.LitBit (Bit True)))
+synthLeftExpr (PBitLit _) =
+  throwTC (FunctionArgumentTypeError "Bit literal must be 0 or 1")
+synthLeftExpr (PTuple es) = do
+  pairs <- mapM synthLeftExpr es
+  pure (TTuple (map fst pairs), TypedAST.PTuple (map snd pairs))
+synthLeftExpr PNil =
+  throwTC (CannotSynthesizeError "empty list without expected type")
+synthLeftExpr (PCons e es) = do
+  (elemTy, e') <- synthLeftExpr e
+  (ty, es') <- synthConsTail elemTy 1 es
+  pure (ty, TypedAST.PCons e' es')
+
+synthConsTail :: TypeExpr -> Integer -> LeftExpr -> TC (TypeExpr, TypedAST.LeftExpr)
+synthConsTail elemTy n PNil =
+  pure (TVec elemTy n, TypedAST.PNil)
+synthConsTail elemTy n (PCons e es) = do
+  e' <- checkLeftExpr elemTy e
+  (ty, es') <- synthConsTail elemTy (n + 1) es
+  pure (ty, TypedAST.PCons e' es')
+synthConsTail elemTy n rest = do
+  (restTy, rest') <- synthLeftExpr rest
+  case restTy of
+    TVec e k | e == elemTy ->
+      pure (TVec elemTy (n + k), rest')
+    _ ->
+      throwTC (CannotSynthesizeError "list tail must be a vector of the same element type")

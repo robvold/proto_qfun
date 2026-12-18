@@ -28,11 +28,7 @@ data TypeError
   | InvalidPatternError String
   | CardinalityError
   | ReservedNameError Identifier
-  | InexhaustiveArms
   | OverlappingArms
-  | NonEqualArmLengths [Int]
-  | NotCorrectArmLengthError Integer Integer
-  | ConditionalSwapErrorWithScrutunee
   | RecursiveDefinitionError [Identifier]
 
 instance Show TypeError where
@@ -71,16 +67,8 @@ instance Show TypeError where
     "function does not have the correct input/output cardinality for its function type"
   show (ReservedNameError name) =
     "declaration name conflicts with builtin: " ++ name
-  show InexhaustiveArms =
-    "patterns are not exhaustive"
   show OverlappingArms =
     "arms overlap"
-  show (NonEqualArmLengths lengths) =
-    "patterns have non-equal lengths: " ++ intercalate ", " (map show lengths)
-  show (NotCorrectArmLengthError expected actual) =
-    "pattern has length " ++ show actual ++ " but expected " ++ show expected
-  show ConditionalSwapErrorWithScrutunee =
-    "conditional swap error with scrutunee, scrutunee cannot be conditionally swapped"
   show (RecursiveDefinitionError names) =
     "recursive definition: " ++ intercalate ", " names
 

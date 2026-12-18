@@ -65,6 +65,9 @@ library
       Compile.Helpers
       Compile.Lower
       Compile.Eval
+      Normalize.Error
+      Normalize.Monad
+      Normalize.Normalizer
       Parser
       Types
       TypedAST
@@ -142,6 +145,21 @@ test-suite compiler-tests
     build-depends:
         base ^>=4.22.0.0,
         hqp:core,
+        proto-qfun,
+        tasty >=1.5,
+        tasty-hunit >=0.10
+
+    default-language: GHC2024
+
+test-suite normalizer-tests
+    import:           warnings
+
+    type:             exitcode-stdio-1.0
+    main-is:          NormalizerSpec.hs
+    hs-source-dirs:   test
+
+    build-depends:
+        base ^>=4.22.0.0,
         proto-qfun,
         tasty >=1.5,
         tasty-hunit >=0.10

@@ -5,7 +5,6 @@ module TypeCheck.Helpers (
   requireCompatible,
   elabFunType,
   elabType,
-  nestLets,
   builtins,
 ) where
 
@@ -34,6 +33,7 @@ builtins = Map.fromList
   , ("toffoli", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
   , ("CCX", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
   , ("CCNOT", (TReversibleFunction (TVec qubit 3) (TVec qubit 3), TypedAST.BToffoli))
+  , ("not", (TReversibleFunction (TPrim TBit) (TPrim TBit), TypedAST.BNot))
   ]
   where
     qubit = TPrim TQubit
@@ -74,16 +74,20 @@ requireCompatible expected actual
       throwTC (TypeMismatchError expected actual)
 
 
--- Map surface prim types to TypedAST prim types.
-elabPrimType :: PrimType -> TypedAST.PrimType
-elabPrimType TBit = TypedAST.TBit
-elabPrimType TQubit = TypedAST.TQubit
+--------------------------------------------------------------------------------
+-- Elaborate types from surface AST to TypedAST
+--------------------------------------------------------------------------------
 
 -- Map surface type expressions to TypedAST.
 elabType :: TypeExpr -> TC TypedAST.TypeExpr
 elabType (TPrim p) = pure (TypedAST.TPrim (elabPrimType p))
 elabType (TVec t n) = TypedAST.TVec <$> elabType t <*> pure n
 elabType (TTuple ts) = TypedAST.TTuple <$> mapM elabType ts
+
+-- Map surface prim types to TypedAST prim types.
+elabPrimType :: PrimType -> TypedAST.PrimType
+elabPrimType TBit = TypedAST.TBit
+elabPrimType TQubit = TypedAST.TQubit
 
 -- Map surface function types to TypedAST.
 elabFunType :: FunctionTypeExpression -> TC TypedAST.FunctionTypeExpression
@@ -97,7 +101,3 @@ elabFunType (TReversibleFunction i o) = do
   i' <- elabType i
   o' <- elabType o
   pure (TypedAST.TReversibleFunction i' o')
-
-nestLets :: [(TypedAST.Pattern, TypedAST.Expr)] -> TypedAST.Expr -> TypedAST.Expr
-nestLets [] body = body
-nestLets (b : bs) body = TypedAST.ELetExpr b (nestLets bs body)

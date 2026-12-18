@@ -1,186 +1,25 @@
 module TypeCheck.CaseChecker (
   checkDeclCoverage,
-  checkPatternCoverage,
 ) where
 
-import TypedAST
+import Control.Monad (zipWithM)
+import Control.Monad.State (gets)
+import qualified Data.Map as M
 import TypeCheck.Error (TypeError (..))
 import TypeCheck.Monad (TC, TCState (..), throwTC)
+import TypedAST
 import Types (Bit (..))
-import qualified Data.Map as M
-import Control.Monad (when, zipWithM)
-import Control.Monad.State (gets)
-import Data.List (transpose)
 
---------------------------------------------------------------------------------
--- Exported functions
---------------------------------------------------------------------------------
 
 checkDeclCoverage :: Decl -> TC Decl
 checkDeclCoverage decl = do
-  let clauses = declClauses decl
-      patternList = map clauseParams clauses
-      inType = inputType (declType decl)
-  checkPatternCoverage inType patternList
-  let merged = [clausesToCase clauses]
-      rhsList = map clauseRhs merged
-  rhss' <- checkResults rhsList
-  pure decl { declClauses = zipWith setRhs merged rhss' }
-  where
-    setRhs clause rhs = clause { clauseRhs = rhs }
+  rhs' <- checkResult (declRhs decl)
+  pure decl { declRhs = rhs' }
 
-
-checkPatternCoverage :: Maybe TypeExpr -> [Pattern] -> TC ()
-checkPatternCoverage mInput pats =
-  checkPatterns mInput pats
-
---------------------------------------------------------------------------------
--- Helper functions
---------------------------------------------------------------------------------
-
--- One argument clause per function. The patterns become the arms of a case on the argument.
-clausesToCase :: [FunClause] -> FunClause
-clausesToCase clauses
-  | length clauses > 1 = 
-    case traverse clauseArm clauses of
-      Just arms -> FunClause (PLeftExpr (PVar argName)) (ECase (ELeftExpr (PVar argName)) arms)
-      Nothing -> clauses !! 0
-  | otherwise = clauses !! 0
-  where
-    argName = "#" -- not a source identifier, so it cannot clash with a name in an arm
-    clauseArm (FunClause (PLeftExpr pat) rhs) = Just (pat, rhs)
-    clauseArm _ = Nothing
-
-
-inputType :: FunctionTypeExpression -> Maybe TypeExpr
-inputType (TReversibleFunction t _) = Just t
-inputType (TNonReversibleFunction t _) = Just t
-inputType (TNonReversibleFunctionNoArg _) = Nothing
-
---------------------------------------------------------------------------------
--- Exhaustive and orthogonality checking of patterns
---------------------------------------------------------------------------------
-
-checkPatterns :: Maybe TypeExpr -> [Pattern] -> TC ()
-checkPatterns mInput pats =
-  case mInput of
-    Just ty ->
-      let mArms = traverse (bitArm ty) pats
-       in case mArms of
-            Just arms -> checkBitArms (bitWidth ty) arms
-            Nothing -> throwTC (InvalidPatternError "pattern is not a bit pattern")
-    Nothing ->
-      pure ()
-
-checkBitArms :: Integer -> [BitPrefix] -> TC ()
-checkBitArms bitWidthNum arms = do
-  mapM_ (armSpan bitWidthNum) arms
-  when (or [masksOverlap a b | (a, bs) <- picks arms, b <- bs]) $
-    throwTC OverlappingArms
-  when (mixedColumn arms) $
-    throwTC InexhaustiveArms
-  when (bitWidthNum < 0 || sum (map coverage arms) /= (2 ^ bitWidthNum :: Integer)) $
-    throwTC InexhaustiveArms
-  where
-    picks [] = []
-    picks (y : ys) = (y, ys) : picks ys
-
--- Number of classical bits
-bitWidth :: TypeExpr -> Integer
-bitWidth (TPrim TBit) = 1
-bitWidth (TVec (TPrim TBit) n) = n
-bitWidth (TTuple ts) = sum (map bitWidth ts)
-bitWidth _ = 0
-
--- A cased bit is a literal in every arm
-mixedColumn :: [BitPrefix] -> Bool
-mixedColumn arms =
-  any mixes (transpose [xs | BitPrefix xs <- arms])
-  where
-    mixes col = any isLiteral col && any isWildcard col
-    isLiteral (Literal _) = True
-    isLiteral Wildcard = False
-    isWildcard Wildcard = True
-    isWildcard (Literal _) = False
-
--- The mask must be exactly the declared bit width.
-armSpan :: Integer -> BitPrefix -> TC ()
-armSpan bitWidthNum (BitPrefix slots)
-  | fromIntegral (length slots) == bitWidthNum = pure ()
-  | otherwise = throwTC (NotCorrectArmLengthError bitWidthNum (fromIntegral (length slots)))
-
-masksOverlap :: BitPrefix -> BitPrefix -> Bool
-masksOverlap (BitPrefix as) (BitPrefix bs) =
-  and (zipWith agree as bs)
-  where
-    agree (Literal x) (Literal y) = x == y
-    agree _ _ = True
-
--- Coverage is the number of concrete vectors one arm matches
-coverage :: BitPrefix -> Integer
-coverage (BitPrefix slots) =
-  (2 :: Integer) ^ length (filter hole slots)
-  where
-    hole Wildcard = True
-    hole (Literal _) = False
-
-data PatternElement = Literal Bool | Wildcard
-data BitPrefix = BitPrefix [PatternElement]
-
-bitArm :: TypeExpr -> Pattern -> Maybe BitPrefix
-bitArm ty (PLeftExpr le) = bitSlots ty le
-bitArm _ PNoArg = Nothing
-
--- Returns the slots from the pattern and the type of the expression.
-bitSlots :: TypeExpr -> LeftExpr -> Maybe BitPrefix
-bitSlots ty (PVar _) =
-  Just (BitPrefix (replicate (fromIntegral (bitWidth ty)) Wildcard))
-bitSlots (TPrim TBit) (PDataType (LitBit (Bit b))) =
-  Just (BitPrefix [Literal b])
-bitSlots (TVec (TPrim TBit) n) le =
-  vecSlots n le
-bitSlots (TTuple ts) (PTuple es)
-  | length ts == length es =
-      BitPrefix . concat <$> traverse (uncurry component) (zip ts es)
-bitSlots ty _
-  | bitWidth ty == 0 = Just (BitPrefix [])
-bitSlots _ _ = Nothing
-
-component :: TypeExpr -> LeftExpr -> Maybe [PatternElement]
-component ty le
-  | bitWidth ty == 0 = Just []
-  | otherwise = do
-      BitPrefix xs <- bitSlots ty le
-      pure xs
-
--- Returns the slots given a list and its length.
-vecSlots :: Integer -> LeftExpr -> Maybe BitPrefix
-vecSlots _ PNil =
-  Just (BitPrefix [])
-vecSlots n (PVar _) =
-  Just (BitPrefix (replicate (fromIntegral n) Wildcard))
-vecSlots _ (PDataType (LitBit (Bit b))) =
-  Just (BitPrefix [Literal b])
-vecSlots n (PCons a b)
-  | n > 0 = do
-      h <- oneBit a
-      BitPrefix rest <- vecSlots (n - 1) b
-      Just (BitPrefix (h : rest))
-      where
-        oneBit (PDataType (LitBit (Bit bit))) = Just (Literal bit)
-        oneBit (PVar _) = Just Wildcard
-        oneBit _ = Nothing
-vecSlots _ _ = Nothing
-
-
---------------------------------------------------------------------------------
--- Exhaustive and orthogonality checking of RHS/expression coverage
---------------------------------------------------------------------------------
-
-checkResults :: [Expr] -> TC [Expr]
-checkResults rhss = do
-  reduced <- traverse reduceExpr rhss
-  mapM_ expand reduced
+checkResult :: Expr -> TC Expr
+checkResult rhs = do
+  reduced <- reduceExpr rhs
+  _ <- expand reduced
   pure reduced
 
 --------------------------
@@ -190,11 +29,13 @@ checkResults rhss = do
 -- Expands expression to every value it can produce
 expand :: Expr -> TC [LeftExpr]
 expand (ELeftExpr le) = pure [le]
-expand (ECase scrut arms) = do
+expand (ECase scrut arm0 arm1) = do
   _ <- expand scrut
-  armLeaves <- traverse (expand . snd) arms
-  checkLeaves (concat armLeaves)
-  pure (concat armLeaves)
+  leaves0 <- expand arm0
+  leaves1 <- expand arm1
+  let allLeaves = leaves0 ++ leaves1
+  checkLeaves allLeaves
+  pure allLeaves
 expand (ELetExpr (pat, rhs) body) = do
   rhsLeaves <- expand rhs
   outs <- fmap concat $ traverse (expandSubst pat body) rhsLeaves
@@ -232,7 +73,7 @@ checkLeaves leaves
     pairs [] = []
     pairs (x : xs) = map (x,) xs ++ pairs xs
 
-data Atom = Lit Bit | Other 
+data Atom = Lit Bit | Other
   deriving (Eq, Show)
 
 slot :: LeftExpr -> [Atom]
@@ -247,7 +88,6 @@ compatible as bs = and (zipWith ok as bs)
   where
     ok (Lit x) (Lit y) = x == y
     ok _ _ = True
-
 
 -------------
 -- Reduction:
@@ -264,55 +104,42 @@ reduceExpr (ELetExpr (pat, rhs) body) = do
     _ -> do
       body' <- reduceExpr body
       pure (ELetExpr (pat, rhs') body')
-reduceExpr (ECase scrut arms) = do
+reduceExpr (ECase scrut arm0 arm1) = do
   scrut' <- reduceExpr scrut
   case scrut' of
-    ELeftExpr le
-      | Just leaf <- matchingArm le arms ->
-          reduceExpr leaf
-    _ -> ECase scrut' <$> traverse (\(pat, leaf) -> (,) pat <$> reduceExpr leaf) arms
-
+    ELeftExpr (PDataType (LitBit (Bit False))) -> reduceExpr arm0
+    ELeftExpr (PDataType (LitBit (Bit True)))  -> reduceExpr arm1
+    _ -> ECase scrut' <$> reduceExpr arm0 <*> reduceExpr arm1
 
 reduceLeft :: LeftExpr -> TC LeftExpr
-reduceLeft (PBuiltin b arg) = PBuiltin b <$> reduceLeft arg
+reduceLeft (PBuiltin b arg) = do
+  arg' <- reduceLeft arg
+  case (b, arg') of
+    (BNot, PDataType (LitBit (Bit x))) -> 
+      pure (PDataType (LitBit (Bit (not x))))
+    _ -> pure (PBuiltin b arg')
 reduceLeft (PAppFunction name arg) = do
   arg' <- reduceLeft arg
-  clauses <- gets (M.lookup name . definedClauses)
-  case matchingClause arg' =<< clauses of
+  clause <- gets (M.lookup name . definedClauses)
+  case matchingClause arg' =<< clause of
     Just (binds, rhs) -> do
-          reduced <- reduceExpr (applyBinds binds rhs)
-          case reduced of
-            ELeftExpr le -> pure le
-            _ -> pure (PAppFunction name arg') -- Application that cannot be reduced further
+      reduced <- reduceExpr (applyBinds binds rhs)
+      case reduced of
+        ELeftExpr le -> pure le
+        _ -> pure (PAppFunction name arg') -- Application that cannot be reduced further
     _ -> pure (PAppFunction name arg')
 reduceLeft (PCons a b) = PCons <$> reduceLeft a <*> reduceLeft b
-reduceLeft (PTuple es) = PTuple <$> traverse (reduceLeft) es
+reduceLeft (PTuple es) = PTuple <$> traverse reduceLeft es
+reduceLeft (PUncall "not" arg) = reduceLeft (PBuiltin BNot arg)
 reduceLeft (PUncall name arg) = PUncall name <$> reduceLeft arg
 reduceLeft (PCtrl name arg) = PCtrl name <$> reduceLeft arg
 reduceLeft (PLift name arg) = PLift name <$> reduceLeft arg
 reduceLeft other = pure other
 
-matchingClause :: LeftExpr -> [FunClause] -> Maybe ([(Identifier, LeftExpr)], Expr)
-matchingClause _ [] = Nothing
-matchingClause arg ((FunClause (PLeftExpr pat) rhs) : rest) =
-  case matchLeft pat arg of
-    Just bindings -> Just (bindings, rhs)
-    Nothing    -> matchingClause arg rest
-matchingClause arg (_ : rest) = matchingClause arg rest
-
-matchingArm :: LeftExpr -> [(LeftExpr, Expr)] -> Maybe Expr
-matchingArm scrutinee arms = do
-  bits <- concreteBits scrutinee
-  case [leaf | (pat, leaf) <- arms, concreteBits pat == Just bits] of
-    [leaf] -> Just leaf
-    _ -> Nothing
-
-concreteBits :: LeftExpr -> Maybe [Bool]
-concreteBits (PDataType (LitBit (Bit b))) = Just [b]
-concreteBits PNil = Just []
-concreteBits (PCons a b) = (++) <$> concreteBits a <*> concreteBits b
-concreteBits (PTuple es) = concat <$> traverse concreteBits es
-concreteBits _ = Nothing
+matchingClause :: LeftExpr -> (Pattern, Expr) -> Maybe ([(Identifier, LeftExpr)], Expr)
+matchingClause arg (PLeftExpr pat, rhs) =
+  fmap (, rhs) (matchLeft pat arg)
+matchingClause _ (PNoArg, _) = Nothing
 
 matchLeft :: LeftExpr -> LeftExpr -> Maybe [(Identifier, LeftExpr)]
 matchLeft (PVar x) arg = Just [(x, arg)]
@@ -331,13 +158,9 @@ substExpr :: Identifier -> LeftExpr -> Expr -> Expr
 substExpr name le (ELeftExpr e) = ELeftExpr (substLeft name le e)
 substExpr name le (ELetExpr (pat, rhs) body) =
   let body' = if patBinds name pat then body else substExpr name le body
-  in ELetExpr (pat, substExpr name le rhs) body'
-substExpr name le (ECase scrut arms) =
-  ECase (substExpr name le scrut) (map substArm arms)
-  where
-    substArm (pat, leaf)
-      | leftBinds name pat = (pat, leaf)
-      | otherwise = (pat, substExpr name le leaf)
+   in ELetExpr (pat, substExpr name le rhs) body'
+substExpr name le (ECase scrut arm0 arm1) =
+  ECase (substExpr name le scrut) (substExpr name le arm0) (substExpr name le arm1)
 
 substLeft :: Identifier -> LeftExpr -> LeftExpr -> LeftExpr
 substLeft name le (PVar y)
@@ -361,4 +184,3 @@ leftBinds name (PVar y) = name == y
 leftBinds name (PCons a b) = leftBinds name a || leftBinds name b
 leftBinds name (PTuple es) = any (leftBinds name) es
 leftBinds _ _ = False
-
