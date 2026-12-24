@@ -2,7 +2,7 @@ module TypeCheck.CaseChecker (
   checkDeclCoverage,
 ) where
 
-import Control.Monad (zipWithM)
+import Control.Monad (void, zipWithM)
 import Control.Monad.State (gets)
 import qualified Data.Map as M
 import TypeCheck.Error (TypeError (..))
@@ -19,7 +19,7 @@ checkDeclCoverage decl = do
 checkResult :: Expr -> TC Expr
 checkResult rhs = do
   reduced <- reduceExpr rhs
-  _ <- expand reduced
+  void $ expand reduced
   pure reduced
 
 --------------------------

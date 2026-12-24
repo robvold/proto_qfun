@@ -16,7 +16,6 @@ import TypeChecker (typeCheck)
 import Compile.Error (CompileError(..))
 import TypedAST as T
 import Types as Types
-import Compile.Helpers (at1)
 main :: IO ()
 main = defaultMain tests
 
@@ -246,14 +245,12 @@ caseTestingProgram =
 
 caseTestingProgramHQP :: HQP.Program
 caseTestingProgramHQP =
-  [ HQP.Measure [0, 1]
-  , HQP.Unitary (HQP.DirectSum (HQP.Id 2) onB2)
-  , HQP.Measure [2]
+  [
+    HQP.Measure [0,1],
+    HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Compose (HQP.DirectSum HQP.H HQP.H) (HQP.DirectSum (HQP.Id 1) HQP.X))),
+    HQP.Measure [2]
   ]
-  where
-    h1 = at1 1 0 HQP.H
-    x1 = at1 1 0 HQP.X
-    onB2 = HQP.DirectSum h1 (HQP.Compose h1 x1)
+
 
 
 
@@ -320,7 +317,11 @@ conditionalSwapProgram =
 
 conditionalSwapProgramHQP :: HQP.Program
 conditionalSwapProgramHQP =
-  [ HQP.Unitary (HQP.Compose (at1 3 0 HQP.H) (at1 3 1 HQP.X))
+  [ HQP.Unitary
+      ( HQP.Compose
+          (HQP.Tensor (HQP.Id 1) (HQP.Tensor HQP.H (HQP.Id 2)))
+          (HQP.Tensor (HQP.Id 1) (HQP.Tensor HQP.X (HQP.Id 1)))
+      )
   , HQP.Measure [0]
   , HQP.Measure [1, 2]
   , HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Permute [1, 0]))
@@ -379,7 +380,7 @@ cnotProgram =
 cnotProgramHQP :: HQP.Program
 cnotProgramHQP =
   [ HQP.Measure [0, 1]
-  , HQP.Unitary (HQP.DirectSum (HQP.Id 1) (at1 1 0 HQP.X))
+  , HQP.Unitary (HQP.DirectSum (HQP.Id 1) HQP.X)
   ]
 
 -- (b0, b1) -> (b0 XOR b1, b1)
@@ -452,7 +453,7 @@ uncallXProgram =
 
 uncallXProgramHQP :: HQP.Program
 uncallXProgramHQP =
-  [ HQP.Unitary (HQP.Adjoint (at1 1 0 HQP.X))
+  [ HQP.Unitary HQP.X
   , HQP.Measure [0]
   ]
 
@@ -506,7 +507,7 @@ uncallCycleProgram =
 
 uncallCycleProgramHQP :: HQP.Program
 uncallCycleProgramHQP =
-  [ HQP.Unitary (at1 3 2 HQP.X)
+  [ HQP.Unitary (HQP.Tensor (HQP.Id 2) HQP.X)
   , HQP.Measure [1, 2, 0]
   ]
 
@@ -532,6 +533,6 @@ liftNotProgram =
 
 liftNotProgramHQP :: HQP.Program
 liftNotProgramHQP =
-  [ HQP.Unitary (at1 1 0 HQP.X)
+  [ HQP.Unitary HQP.X
   , HQP.Measure [0]
   ]

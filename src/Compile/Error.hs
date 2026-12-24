@@ -17,7 +17,6 @@ data CompileError
   | InvalidCaseError String
   | CompileBugError String
   | MeasurementError String
-  | LiteralError String
   | NotSupportedYetError String -- planned feature, not implemented yet
   deriving (Eq)
 
@@ -48,5 +47,3 @@ instance Show CompileError where
     "not supported yet: " ++ msg
   show (MeasurementError msg) =
     "measurement error: " ++ msg
-  show (LiteralError msg) =
-    "literal error: " ++ msg

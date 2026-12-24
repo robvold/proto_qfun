@@ -35,7 +35,7 @@ controlled n ctrls op targets =
       gate = (foldr (\_ -> C) op ctrls) ⊗ Id (n - length ctrls - length targets)
     in if wireOrder == [0 .. n-1]
           then gate
-          else Permute (invertPerm wireOrder) >: gate >: Permute wireOrder
+          else Permute wireOrder >: gate >: Permute (invertPerm wireOrder)
 
 
 -- | Inverts a permutation

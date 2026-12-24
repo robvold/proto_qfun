@@ -23,8 +23,6 @@ import Compile.Error (CompileError (..))
 import HQP.QOp.Syntax (QOp(..), Step (..), (>:))
 import Compile.Helpers (invertPerm)
 import qualified TypedAST as T
-import Types (Bit)
-
 
 type DeclMap = Map.Map T.Identifier T.Decl
 
@@ -42,11 +40,10 @@ data CompState = CompState
   , csWidth :: Maybe Int -- Size of quantum register
   , csPending :: [QOp] -- left-to-right gate order not yet in an HQP Step
   , csSteps :: [Step] -- newest at head, will be reversed at the end
-  , csLit :: Maybe (Int, Bit) -- scrutinee wire and pattern bit, set while an arm compiles
   }
 
 emptyState :: CompState
-emptyState = CompState Map.empty Nothing [] [] Nothing
+emptyState = CompState Map.empty Nothing [] []
 
 -- | Same shape as @TC@: state over @Either@ errors.
 type Comp a = StateT CompState (Either CompileError) a

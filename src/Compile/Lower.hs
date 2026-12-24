@@ -56,9 +56,7 @@ compileLeft decls lExpr = case lExpr of
         modify $ \s -> s {csWidth = Just (fromInteger n)}
         pure (VWires [0 .. fromInteger n - 1])
   T.PDataType (T.LitBit _) ->
-    gets csLit >>= \case
-      Just _ -> pure (VWires [])
-      Nothing -> throwC (LiteralError "bare bit literals outside bit-case")
+    pure (VWires [])
   T.PNil -> pure $ VWires []
   T.PCons a b -> do
     VWires xs <- compileLeft decls a
@@ -222,8 +220,8 @@ compileCase decls scrut arm0 arm1 = do
   (b1, body1) <- stripBitExpr arm1
   when (b0 == b1) $
     throwC (InvalidCaseError "arms disagree on the scrutinee flip")
-  (steps0, got0) <- compileArm decls w (Bit False) body0
-  (steps1, got1) <- compileArm decls w (Bit True) body1
+  (steps0, got0) <- compileArm decls w body0
+  (steps1, got1) <- compileArm decls w body1
   n <- widthOfRegister
   when (sort got0 /= sort got1) $
     throwC (InvalidCaseError "case arms return different wires")
@@ -259,12 +257,12 @@ splitAtMeasures width unloc steps = go [] steps
     go acc (_ : rest) = go acc rest
 
 
-compileArm :: DeclMap -> Int -> Bit -> T.Expr -> Comp ([Step], [Int])
-compileArm decls w bit body = do
+compileArm :: DeclMap -> Int -> T.Expr -> Comp ([Step], [Int])
+compileArm decls w body = do
   s0 <- get
   n <- widthOfRegister
   modify $ \s -> s
-    {csPending = [], csLit = Just (w, bit), csWidth = Just (n - 1)}
+    {csPending = [], csWidth = Just (n - 1)}
   shiftWires w
   VWires got <- compileExpr decls body
   flushPending
