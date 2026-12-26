@@ -4,7 +4,7 @@ module TypeCheck.Checker (
 
 import AST 
 import qualified TypedAST as TypedAST
-import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType)
+import TypeCheck.Helpers (builtins, isBuiltinName, requireCompatible, elabFunType, elabType)
 import TypeCheck.Error (FunctionArity (..), TypeError (..))
 import TypeCheck.Monad (TCState (..), TC, throwTC)
 import Types (Bit (..))
@@ -168,8 +168,6 @@ checkExpr expected (ELet [binding] body) = do
   pure (TypedAST.ELetExpr binding' body')
 checkExpr _ (ELet _ _) =
   throwTC (InvalidPatternError "expected normalized single-binding let")
--- Case: synth scrutinee, bind each arm pattern, check body at expected type.
--- Qubit opacity via pattern rules (no forbidQubitMatch); register split on vectors still ok.
 checkExpr _ (ECase _ []) =
   throwTC EmptyCaseError
 checkExpr expected (ECase scrut arms) = do
@@ -188,11 +186,12 @@ checkCaseArm expectedType body = do
   pure body'
 
 -- Synth RHS type, bind the let pattern into variables, return TypedAST binding.
-checkLetBinding :: (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr)
+checkLetBinding :: (LeftExpr, Expr) -> TC (TypedAST.Pattern, TypedAST.Expr, TypedAST.TypeExpr)
 checkLetBinding (pat, rhs) = do
   (ty, rhs') <- synthExpr rhs
   pat' <- bindLeftPattern ty pat
-  pure (TypedAST.PLeftExpr pat', rhs')
+  ty' <- elabType ty
+  pure (TypedAST.PLeftExpr pat', rhs', ty')
 
 
 -- Check a left-expression against an expected type.

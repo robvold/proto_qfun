@@ -4,7 +4,7 @@ module TypeCheck.CaseChecker (
 
 import Control.Monad (void)
 import TypeCheck.Error (TypeError (..))
-import TypeCheck.Monad (TC, TCState (..), throwTC)
+import TypeCheck.Monad (TC, throwTC)
 import TypedAST
 import Types (Bit (..))
 

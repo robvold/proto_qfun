@@ -104,7 +104,7 @@ data DataType
 
 -- | Core expressions
 data Expr
-  = ELetExpr (Pattern, Expr) Expr
+  = ELetExpr (Pattern, Expr, TypeExpr) Expr --pattern, RHS, binding type, body
   | ECase Expr Expr Expr -- scrutinee, 0-arm, 1-arm
   | ELeftExpr LeftExpr
   deriving (Eq, Show)
