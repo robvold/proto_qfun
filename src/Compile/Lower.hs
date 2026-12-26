@@ -37,7 +37,7 @@ compileExpr :: DeclMap -> T.Expr -> Comp Value
 compileExpr decls expr = case expr of
   T.ELetExpr (pat, rhs, ty) body -> do
     val <- compileExpr decls rhs
-    bindPattern pat val
+    bindPattern ty pat val
     compileExpr decls body
   T.ECase scrut arm0 arm1 -> compileCase decls scrut arm0 arm1
   T.ELeftExpr le -> compileLeft decls le
@@ -316,37 +316,38 @@ typeWidth (T.TPrim _) = 1
 typeWidth (T.TVec t n) = fromInteger n * typeWidth t
 typeWidth (T.TTuple ts) = sum (map typeWidth ts)
 
-inputType :: T.FunctionTypeExpression -> Maybe T.TypeExpr
-inputType (T.TNonReversibleFunctionNoArg _) = Nothing
-inputType (T.TNonReversibleFunction input _) = Just input
-inputType (T.TReversibleFunction input _) = Just input
+-- inputType :: T.FunctionTypeExpression -> Maybe T.TypeExpr
+-- inputType (T.TNonReversibleFunctionNoArg _) = Nothing
+-- inputType (T.TNonReversibleFunction input _) = Just input
+-- inputType (T.TReversibleFunction input _) = Just input
+
+bindPattern :: T.TypeExpr -> T.Pattern -> Value -> Comp ()
+bindPattern ty pat val = case (pat, val) of
+  (T.PNoArg, _) -> throwC (InvalidPatternError "PNoArg in let binding")
+  (T.PLeftExpr le, VWires ws) -> bindLeft ty le ws
+
+bindLeft :: T.TypeExpr -> T.LeftExpr -> [Int] -> Comp ()
+bindLeft ty le wireList
+  | length wireList /= typeWidth ty =
+      throwC (InvalidPatternError "pattern width mismatch")
+  | otherwise = case (ty, le) of
+      (_, T.PVar name) -> bindName name (VWires wireList)
+      (T.TVec _ 0, T.PNil) -> pure ()
+      (T.TVec t n, T.PCons p ps) ->
+        let w = typeWidth t
+         in bindLeft t p (take w wireList)
+              >> bindLeft (T.TVec t (n - 1)) ps (drop w wireList)
+      (T.TTuple ts, T.PTuple ps)
+        | length ts == length ps -> bindTuple ts ps wireList
+      (_, T.PDataType _) ->
+        throwC (InvalidPatternError "literal patterns in let bindings")
+      _ -> throwC (InvalidPatternError "pattern does not match its type")
 
 
-bindPattern :: T.Pattern -> Value -> Comp ()
-bindPattern pat val = case pat of
-  T.PNoArg -> throwC (InvalidPatternError "PNoArg in let binding")
-  T.PLeftExpr le -> bindLeft le val
-
-bindLeft :: T.LeftExpr -> Value -> Comp ()
-bindLeft le val = case (le, val) of
-  (T.PVar name, v) -> bindName name v
-  (T.PNil, VWires []) -> pure ()
-  (T.PNil, _) -> throwC (InvalidPatternError "[] pattern matched non-empty value")
-  (T.PCons p ps, VWires (w : ws)) -> 
-    bindLeft p (VWires [w]) >> bindLeft ps (VWires ws)
-  (T.PCons {}, _) -> throwC (InvalidPatternError "cons pattern arity mismatch")
-  (T.PTuple ps, VWires ws) -> bindTupleWires ps ws
-  (T.PDataType {}, _) -> throwC (InvalidPatternError "literal patterns in let bindings")
-  (_, _) -> throwC (InvalidPatternError "function patterns in let bindings")
-
-bindTupleWires :: [T.LeftExpr] -> [Int] -> Comp ()
-bindTupleWires [] [] = pure ()
-bindTupleWires (p : ps) ws = case p of
-  T.PVar name ->
-    case ws of
-      (w : rest) -> bindName name (VWires [w]) >> bindTupleWires ps rest
-      [] -> throwC (InvalidPatternError "tuple pattern arity mismatch")
-  T.PCons {} -> notSupportedYet "nested cons in tuple pattern"
-  T.PTuple {} -> notSupportedYet "nested tuple in tuple pattern"
-  _ -> throwC (CompileBugError ("unsupported tuple pattern element: " ++ show p))
-bindTupleWires [] (_ : _) = throwC (InvalidPatternError "tuple pattern arity mismatch")
+bindTuple :: [T.TypeExpr] -> [T.LeftExpr] -> [Int] -> Comp ()
+bindTuple [] [] [] = pure ()
+bindTuple (t : ts) (p : ps) ws = do
+  let n = typeWidth t
+  bindLeft t p (take n ws)
+  bindTuple ts ps (drop n ws)
+bindTuple _ _ _ = throwC (InvalidPatternError "tuple pattern arity mismatch")
