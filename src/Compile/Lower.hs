@@ -9,7 +9,7 @@ import qualified Data.Map as Map
 import Data.List (elemIndex)
 import Data.List (sort)
 import Compile.Error (CompileError (..))
-import Compile.Helpers (at1, cxAt, ccxAt, invertPerm)
+import Compile.Helpers (at1, cxAt, ccxAt, invertPerm, inputType)
 import Compile.Monad
   ( Comp,
     CompState (..),
@@ -28,7 +28,6 @@ import HQP.QOp.Syntax (QOp (..), Step (..), (>:))
 import qualified TypedAST as T
 import Types (Bit (..))
 import TypeCheck.Helpers (builtins)
-
 ------------------------------------------------------------------------
 -- Expressions
 ------------------------------------------------------------------------
@@ -191,13 +190,15 @@ callUser :: DeclMap -> T.Identifier -> Value -> Comp Value
 callUser decls name argVal =
   case Map.lookup name decls of
     Nothing -> throwC (UnknownFunctionError name)
-    Just decl -> case T.declParam decl of
-      T.PLeftExpr pat ->
+    Just decl -> case (inputType (T.declType decl), T.declParam decl, argVal) of
+      (Just ty, T.PLeftExpr pat, VWires ws) ->
         withFreshEnv $ do
-          bindLeft pat argVal
+          bindLeft ty pat ws
           compileExpr decls (T.declRhs decl)
-      T.PNoArg ->
+      (_, T.PNoArg, _) ->
         throwC (FunctionArityError name "expected no arguments, got 1")
+      _ ->
+        throwC (FunctionArityError name "expected 1 argument, got none")
 
 
 measureWires :: [Int] -> Comp Value
@@ -315,11 +316,6 @@ typeWidth :: T.TypeExpr -> Int
 typeWidth (T.TPrim _) = 1
 typeWidth (T.TVec t n) = fromInteger n * typeWidth t
 typeWidth (T.TTuple ts) = sum (map typeWidth ts)
-
--- inputType :: T.FunctionTypeExpression -> Maybe T.TypeExpr
--- inputType (T.TNonReversibleFunctionNoArg _) = Nothing
--- inputType (T.TNonReversibleFunction input _) = Just input
--- inputType (T.TReversibleFunction input _) = Just input
 
 bindPattern :: T.TypeExpr -> T.Pattern -> Value -> Comp ()
 bindPattern ty pat val = case (pat, val) of

@@ -9,6 +9,7 @@ module Compile.Helpers (
 
 import Data.List (sortOn)
 import HQP.QOp.Syntax (QOp (..), (>:), (⊗))
+import qualified TypedAST
 -- import Compile.Error (CompileError (..))
 
 
@@ -41,3 +42,9 @@ controlled n ctrls op targets =
 -- | Inverts a permutation
 invertPerm :: [Int] -> [Int]
 invertPerm orgPerm = map snd $ sortOn fst [(k, i) | (i, k) <- zip [0 ..] orgPerm]
+
+
+inputType :: TypedAST.FunctionTypeExpression -> Maybe TypedAST.TypeExpr
+inputType (TypedAST.TNonReversibleFunctionNoArg _) = Nothing
+inputType (TypedAST.TNonReversibleFunction input _) = Just input
+inputType (TypedAST.TReversibleFunction input _) = Just input
