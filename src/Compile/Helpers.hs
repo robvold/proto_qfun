@@ -5,6 +5,7 @@ module Compile.Helpers (
   ccxAt,
   controlled,
   invertPerm,
+  inputType,
 ) where
 
 import Data.List (sortOn)

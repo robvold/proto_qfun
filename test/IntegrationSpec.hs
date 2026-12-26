@@ -1,5 +1,3 @@
-module Main (main) where
-
 import Compile.Eval
   ( defaultRng,
     evalOutcomes,
