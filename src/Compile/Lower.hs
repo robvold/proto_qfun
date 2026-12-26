@@ -35,7 +35,7 @@ import TypeCheck.Helpers (builtins)
 
 compileExpr :: DeclMap -> T.Expr -> Comp Value
 compileExpr decls expr = case expr of
-  T.ELetExpr (pat, rhs) body -> do
+  T.ELetExpr (pat, rhs, ty) body -> do
     val <- compileExpr decls rhs
     bindPattern pat val
     compileExpr decls body

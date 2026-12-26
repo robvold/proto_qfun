@@ -189,14 +189,16 @@ caseTestingProgram =
         , T.declParam = T.PLeftExpr (list [T.PVar "q1", T.PVar "q2", T.PVar "q3"])
         , T.declRhs =
             T.ELetExpr
-              ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+              ( T.TVec bitTy 2
+              , T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
               , T.ELeftExpr
                   (T.PBuiltin T.BMeasure (list [T.PVar "q1", T.PVar "q2"]))
               )
               ( T.ECase
                   (T.ELeftExpr (T.PVar "b1"))
                   ( T.ELetExpr
-                      ( T.PLeftExpr (list [T.PVar "b2'", T.PVar "b3'"])
+                      ( T.TVec bitTy 2
+                      , T.PLeftExpr (list [T.PVar "b2'", T.PVar "b3'"])
                       , T.ELeftExpr
                           ( T.PAppFunction
                               "functionThatTakesABitAndAQubit"
@@ -230,7 +232,8 @@ caseTestingProgram =
         , T.declParam = T.PLeftExpr (T.PTuple [T.PVar "b", T.PVar "q"])
         , T.declRhs =
             T.ELetExpr
-              ( T.PLeftExpr (T.PVar "bq")
+              ( bitTy
+              , T.PLeftExpr (T.PVar "bq")
               , T.ELeftExpr (T.PBuiltin T.BMeas (T.PVar "q"))
               )
               (elist [T.PVar "b", T.PVar "bq"])
@@ -271,21 +274,25 @@ conditionalSwapProgram =
         , T.declParam = T.PNoArg
         , T.declRhs =
             T.ELetExpr
-              ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
+              ( T.TVec qubit 3
+              , T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
               , T.ELeftExpr (T.PQinit 3)
               )
               ( T.ELetExpr
-                  ( T.PLeftExpr (T.PVar "q1'")
+                  ( qubit
+                  , T.PLeftExpr (T.PVar "q1'")
                   , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "q1"))
                   )
                   ( T.ELetExpr
-                      ( T.PLeftExpr (T.PVar "b0")
+                      ( bitTy
+                      , T.PLeftExpr (T.PVar "b0")
                       , T.ELeftExpr (T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q0")))
                       )
                       ( T.ECase
                           (T.ELeftExpr (T.PVar "b0"))
                           ( T.ELetExpr
-                              ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                              ( T.TVec bitTy 2
+                              , T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
                               , T.ELeftExpr
                                   ( T.PBuiltin
                                       T.BMeasure
@@ -295,7 +302,8 @@ conditionalSwapProgram =
                               (elist [bit False, T.PVar "b1", T.PVar "b2"])
                           )
                           ( T.ELetExpr
-                              ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
+                              ( T.TVec bitTy 2
+                              , T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
                               , T.ELeftExpr
                                   ( T.PBuiltin
                                       T.BMeasure
@@ -311,6 +319,7 @@ conditionalSwapProgram =
     ]
   where
     bitTy = T.TPrim T.TBit
+    qubit = T.TPrim T.TQubit
     bit b = T.PDataType (T.LitBit (Types.Bit b))
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
@@ -348,11 +357,13 @@ cnotProgram =
         , T.declParam = T.PNoArg
         , T.declRhs =
             T.ELetExpr
-              ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
+              ( T.TVec (T.TPrim T.TQubit) 2
+              , T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
               , T.ELeftExpr (T.PQinit 2)
               )
               ( T.ELetExpr
-                  ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
+                  ( T.TVec bitTy 2
+                  , T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
                   , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
                   )
                   ( T.ECase
@@ -402,11 +413,13 @@ flippedCnotProgram =
         , T.declParam = T.PNoArg
         , T.declRhs =
             T.ELetExpr
-              ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
+              ( T.TVec (T.TPrim T.TQubit) 2
+              , T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
               , T.ELeftExpr (T.PQinit 2)
               )
               ( T.ELetExpr
-                  ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
+                  ( T.TVec bitTy 2
+                  , T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
                   , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
                   )
                   ( T.ECase
@@ -442,7 +455,8 @@ uncallXProgram =
         , T.declParam = T.PNoArg
         , T.declRhs =
             T.ELetExpr
-              ( T.PLeftExpr (list [T.PVar "q"])
+              ( T.TVec (T.TPrim T.TQubit) 1
+              , T.PLeftExpr (list [T.PVar "q"])
               , T.ELeftExpr (T.PQinit 1)
               )
               (T.ELeftExpr (T.PBuiltin T.BMeas (T.PUncall "X" (T.PVar "q"))))
@@ -469,15 +483,18 @@ uncallCycleProgram =
         , T.declParam = T.PNoArg
         , T.declRhs =
             T.ELetExpr
-              ( T.PLeftExpr (list [T.PVar "a", T.PVar "b", T.PVar "c"])
+              ( T.TVec q 3
+              , T.PLeftExpr (list [T.PVar "a", T.PVar "b", T.PVar "c"])
               , T.ELeftExpr (T.PQinit 3)
               )
               ( T.ELetExpr
-                  ( T.PLeftExpr (T.PVar "c'")
+                  ( q
+                  , T.PLeftExpr (T.PVar "c'")
                   , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "c"))
                   )
                   ( T.ELetExpr
-                      ( T.PLeftExpr (T.PTuple [T.PVar "x", T.PVar "y", T.PVar "z"])
+                      ( T.TTuple [q, q, q]
+                      , T.PLeftExpr (T.PTuple [T.PVar "x", T.PVar "y", T.PVar "z"])
                       , T.ELeftExpr
                           ( T.PUncall
                               "cycle"
@@ -521,7 +538,8 @@ liftNotProgram =
         , T.declParam = T.PNoArg
         , T.declRhs =
             T.ELetExpr
-              ( T.PLeftExpr (list [T.PVar "q"])
+              ( T.TVec (T.TPrim T.TQubit) 1
+              , T.PLeftExpr (list [T.PVar "q"])
               , T.ELeftExpr (T.PQinit 1)
               )
               (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift "not" (T.PVar "q"))))
