@@ -311,6 +311,17 @@ stripBitPattern _ = Nothing
 -- Patterns
 ------------------------------------------------------------------------
 
+typeWidth :: T.TypeExpr -> Int
+typeWidth (T.TPrim _) = 1
+typeWidth (T.TVec t n) = fromInteger n * typeWidth t
+typeWidth (T.TTuple ts) = sum (map typeWidth ts)
+
+inputType :: T.FunctionTypeExpression -> Maybe T.TypeExpr
+inputType (T.TNonReversibleFunctionNoArg _) = Nothing
+inputType (T.TNonReversibleFunction input _) = Just input
+inputType (T.TReversibleFunction input _) = Just input
+
+
 bindPattern :: T.Pattern -> Value -> Comp ()
 bindPattern pat val = case pat of
   T.PNoArg -> throwC (InvalidPatternError "PNoArg in let binding")
