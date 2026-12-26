@@ -18,7 +18,8 @@ checkDecl decl = do
   case declClauses decl of
     [clause] -> do
       (param, rhs) <- checkFunClause (declInputType funTy) (declOutputType funTy) clause
-      modify $ \s -> s { definedClauses = Map.insert (declIdentifier decl) (param, rhs) (definedClauses s) }
+      -- modify $ \s -> s { 
+      --   definedClauses = Map.insert (declIdentifier decl) (param, rhs) (definedClauses s) }
       pure
         TypedAST.Decl
           { TypedAST.declIdentifier = declIdentifier decl

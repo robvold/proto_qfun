@@ -2,9 +2,7 @@ module TypeCheck.CaseChecker (
   checkDeclCoverage,
 ) where
 
-import Control.Monad (void, zipWithM)
-import Control.Monad.State (gets)
-import qualified Data.Map as M
+import Control.Monad (void)
 import TypeCheck.Error (TypeError (..))
 import TypeCheck.Monad (TC, TCState (..), throwTC)
 import TypedAST
@@ -36,31 +34,34 @@ expand (ECase scrut arm0 arm1) = do
   let allLeaves = leaves0 ++ leaves1
   checkLeaves allLeaves
   pure allLeaves
-expand (ELetExpr (pat, rhs) body) = do
-  rhsLeaves <- expand rhs
-  outs <- fmap concat $ traverse (expandSubst pat body) rhsLeaves
-  checkLeaves outs
-  pure outs
+expand (ELetExpr (_, rhs) body) = do
+  _ <- expand rhs
+  expand body
+-- expand (ELetExpr (pat, rhs) body) = do
+--   rhsLeaves <- expand rhs
+--   outs <- fmap concat $ traverse (expandSubst pat body) rhsLeaves
+--   checkLeaves outs
+--   pure outs
 
-expandSubst :: Pattern -> Expr -> LeftExpr -> TC [LeftExpr]
-expandSubst (PLeftExpr p) body le = do
-  reduced <- reduceExpr (applySimul (bind p le) body)
-  expand reduced
-expandSubst PNoArg body _ = expand body
+-- expandSubst :: Pattern -> Expr -> LeftExpr -> TC [LeftExpr]
+-- expandSubst (PLeftExpr p) body le = do
+--   reduced <- reduceExpr (applySimul (bind p le) body)
+--   expand reduced
+-- expandSubst PNoArg body _ = expand body
 
-bind :: LeftExpr -> LeftExpr -> [(Identifier, LeftExpr)]
-bind (PVar x) le = [(x, le)]
-bind (PTuple ps) (PTuple ls)
-  | length ps == length ls = concat (zipWith bind ps ls)
-bind (PCons p ps) (PCons l ls) = bind p l ++ bind ps ls
-bind _ _ = []
+-- bind :: LeftExpr -> LeftExpr -> [(Identifier, LeftExpr)]
+-- bind (PVar x) le = [(x, le)]
+-- bind (PTuple ps) (PTuple ls)
+--   | length ps == length ls = concat (zipWith bind ps ls)
+-- bind (PCons p ps) (PCons l ls) = bind p l ++ bind ps ls
+-- bind _ _ = []
 
-applySimul :: [(Identifier, LeftExpr)] -> Expr -> Expr
-applySimul binds expr = applyBinds toVal (applyBinds toTemp expr)
-  where
-    temps = ["##" ++ show i | i <- [0 .. length binds - 1]]
-    toTemp = zip (map fst binds) (map PVar temps)
-    toVal = zip temps (map snd binds)
+-- applySimul :: [(Identifier, LeftExpr)] -> Expr -> Expr
+-- applySimul binds expr = applyBinds toVal (applyBinds toTemp expr)
+--   where
+--     temps = ["##" ++ show i | i <- [0 .. length binds - 1]]
+--     toTemp = zip (map fst binds) (map PVar temps)
+--     toVal = zip temps (map snd binds)
 
 checkLeaves :: [LeftExpr] -> TC ()
 checkLeaves leaves
