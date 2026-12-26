@@ -117,7 +117,7 @@ bindLeft (T.PLift _ _) =
 checkExpr :: T.Expr -> TC ()
 checkExpr (T.ELeftExpr le) =
   checkLeft le
-checkExpr (T.ELetExpr (pat, rhs) body) = do
+checkExpr (T.ELetExpr (pat, rhs, _) body) = do
   checkExpr rhs
   bindPattern pat
   checkExpr body

@@ -34,7 +34,7 @@ expand (ECase scrut arm0 arm1) = do
   let allLeaves = leaves0 ++ leaves1
   checkLeaves allLeaves
   pure allLeaves
-expand (ELetExpr (_, rhs) body) = do
+expand (ELetExpr (_, rhs, _) body) = do
   _ <- expand rhs
   expand body
 -- expand (ELetExpr (pat, rhs) body) = do
