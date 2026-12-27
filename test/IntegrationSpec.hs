@@ -70,6 +70,25 @@ tests =
             outcomes <- evalFile "example_programs/on_first_two.qf"
             outcomes @?= []
         ]
+    , testGroup
+        "Example programs without files"
+        [ testCase "2d list: measure one row, return bits and leftover qubits" $ do
+            outcomes <-
+              evalSource
+                "nested-row-measure.qf"
+                ( unlines
+                    [ "main :: (Bit[2], Qubit[2])"
+                    , "main ="
+                    , "  let [q0, q1, q2, q3] = qinit 4"
+                    , "      q0' = X q0"
+                    , "  in measureRow [[q0', q1], [q2, q3]]"
+                    , ""
+                    , "measureRow :: Qubit[2][2] -> (Bit[2], Qubit[2])"
+                    , "measureRow [row0, row1] = (measure row0, row1)"
+                    ]
+                )
+            outcomes @?= [True, False]
+        ]
     ]
 
 -- | Parse, normalize, typecheck, compile, and evaluate a .qf file.

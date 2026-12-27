@@ -100,27 +100,31 @@ lColonCons = lexeme $ lSymbol ":" <* notFollowedBy (satisfy (== ':'))
 -- ---------------------------------------------------------------------------
 -- Types
 --
--- Declaration types: bare type, @->@, or @<->@ with a single type (or tuple) on
+-- Declaration types: bare type, @->@, or @<->@ with a single type, or nested tuple or lists on
 -- each side. Parentheses around a single type are stripped
 
 pFunctionTypeExpr :: Parser FunctionTypeExpression
 pFunctionTypeExpr = do
-  lhs <- pTypeAtom
+  lhs <- pTypeExpr
   choice
-    [ TNonReversibleFunction lhs <$> (lSymbol "->" *> pTypeAtom),
-      TReversibleFunction lhs <$> (lSymbol "<->" *> pTypeAtom),
+    [ TNonReversibleFunction lhs <$> (lSymbol "->" *> pTypeExpr),
+      TReversibleFunction lhs <$> (lSymbol "<->" *> pTypeExpr),
       pure $ TNonReversibleFunctionNoArg lhs
     ]
 
-pTypeAtom :: Parser TypeExpr
-pTypeAtom = pTypeParens <|> pTypeAtomSimple
+
+pTypeExpr :: Parser TypeExpr
+pTypeExpr = do
+  t <- pTypeParens <|> pTypeAtomSimple
+  sizes <- many (brackets lDecimal)
+  pure (foldl TVec t sizes)
 
 pTypeParens :: Parser TypeExpr
 pTypeParens =
   try $
     parens $ do
-      t <- pTypeAtom
-      rest <- many (try (lSymbol "," *> pTypeAtom))
+      t <- pTypeExpr
+      rest <- many (try (lSymbol "," *> pTypeExpr))
       case rest of
         [] -> pure t
         _ -> pure (TTuple (t : rest))
@@ -128,14 +132,10 @@ pTypeParens =
 pTypeAtomSimple :: Parser TypeExpr
 pTypeAtomSimple = do
   name <- lIdentifier
-  t <- case name of
+  case name of
     "Bit" -> pure (TPrim TBit)
     "Qubit" -> pure (TPrim TQubit)
     _ -> fail $ "unknown type: " ++ name
-  choice
-    [ TVec t <$> brackets lDecimal,
-      pure t
-    ]
 
 -- ---------------------------------------------------------------------------
 -- Left-expressions
