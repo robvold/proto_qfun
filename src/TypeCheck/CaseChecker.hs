@@ -9,36 +9,31 @@ import TypedAST
 import Types (Bit (..))
 
 
-checkDeclCoverage :: Decl -> TC Decl
+checkDeclCoverage :: Decl -> TC ()
 checkDeclCoverage decl = do
-  rhs' <- checkResult (declRhs decl)
-  pure decl { declRhs = rhs' }
-
-checkResult :: Expr -> TC Expr
-checkResult rhs = do
-  --reduced <- reduceExpr rhs
-  void $ expand rhs
-  pure rhs
+  let rhs = declRhs decl
+  void $ producedValues rhs
+  pure ()
 
 --------------------------
 -- Orthogonality checking:
 --------------------------
 
--- Expands expression to every value it can produce
-expand :: Expr -> TC [LeftExpr]
-expand (ELeftExpr le) = pure [le]
-expand (ECase scrut arm0 arm1) = do
-  _ <- expand scrut
-  leaves0 <- expand arm0
-  leaves1 <- expand arm1
+-- Collects every value the expression can produce
+producedValues :: Expr -> TC [LeftExpr]
+producedValues (ELeftExpr le) = pure [le]
+producedValues (ECase scrut arm0 arm1) = do
+  void $ producedValues scrut
+  leaves0 <- producedValues arm0
+  leaves1 <- producedValues arm1
   let allLeaves = leaves0 ++ leaves1
   checkLeaves allLeaves
   pure allLeaves
-expand (ELetExpr (_, rhs, _) body) = do
-  _ <- expand rhs
-  expand body
--- expand (ELetExpr (pat, rhs) body) = do
---   rhsLeaves <- expand rhs
+producedValues (ELetExpr (_, rhs, _) body) = do
+  void $ producedValues rhs
+  producedValues body
+-- producedValues (ELetExpr (pat, rhs) body) = do
+--   rhsLeaves <- producedValues rhs
 --   outs <- fmap concat $ traverse (expandSubst pat body) rhsLeaves
 --   checkLeaves outs
 --   pure outs
@@ -46,8 +41,8 @@ expand (ELetExpr (_, rhs, _) body) = do
 -- expandSubst :: Pattern -> Expr -> LeftExpr -> TC [LeftExpr]
 -- expandSubst (PLeftExpr p) body le = do
 --   reduced <- reduceExpr (applySimul (bind p le) body)
---   expand reduced
--- expandSubst PNoArg body _ = expand body
+--   producedValues reduced
+-- expandSubst PNoArg body _ = producedValues body
 
 -- bind :: LeftExpr -> LeftExpr -> [(Identifier, LeftExpr)]
 -- bind (PVar x) le = [(x, le)]
