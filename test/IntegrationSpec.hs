@@ -88,6 +88,26 @@ tests =
                     ]
                 )
             outcomes @?= [True, False]
+        , testCase "mixed nested array: measure one cell, return bits and leftover cells" $ do
+            outcomes <-
+              evalSource
+                "nested-mixed-grid.qf"
+                ( unlines
+                    [ "main :: ((Bit[2], Bit), (Qubit[2], Bit), (Qubit[2], Bit)[2])"
+                    , "main ="
+                    , "  let [a0, a1, b0, b1, c0, c1, d0, d1, m0, m1, m2, m3] = qinit 12"
+                    , "      a0' = X a0"
+                    , "      [mb0, mb1, mb2, mb3] = measure [m0, m1, m2, m3]"
+                    , "  in measureFirst [[([a0', a1], mb0), ([b0, b1], mb1)], [([c0, c1], mb2), ([d0, d1], mb3)]]"
+                    , ""
+                    , "measureFirst :: (Qubit[2], Bit)[2][2] -> ((Bit[2], Bit), (Qubit[2], Bit), (Qubit[2], Bit)[2])"
+                    , "measureFirst [[cell0, cell1], row1] = (measureCell cell0, cell1, row1)"
+                    , ""
+                    , "measureCell :: (Qubit[2], Bit) -> (Bit[2], Bit)"
+                    , "measureCell (qs, b) = (measure qs, b)"
+                    ]
+                )
+            outcomes @?= [True, False, False, False, False, False]
         ]
     ]
 
