@@ -102,9 +102,16 @@ builtinDecl :: T.Identifier -> T.Builtin -> T.Decl
 builtinDecl fName b =
   T.Decl
     fName
-    (T.TReversibleFunction (T.TPrim T.TQubit) (T.TPrim T.TQubit))
+    (T.TReversibleFunction ty ty)
     (T.PLeftExpr (T.PVar "_q"))
     (T.ELeftExpr (T.PBuiltin b (T.PVar "_q")))
+  where
+    qubit = T.TPrim T.TQubit
+    ty = case b of
+      T.BCNOT -> T.TVec qubit 2
+      T.BToffoli -> T.TVec qubit 3
+      T.BNot -> T.TPrim T.TBit
+      _ -> qubit
 
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
