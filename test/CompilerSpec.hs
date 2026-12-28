@@ -328,8 +328,14 @@ conditionalSwapProgramHQP :: HQP.Program
 conditionalSwapProgramHQP =
   [ HQP.Unitary
       ( HQP.Compose
-          (HQP.Tensor (HQP.Id 1) (HQP.Tensor HQP.H (HQP.Id 2)))
-          (HQP.Tensor (HQP.Id 1) (HQP.Tensor HQP.X (HQP.Id 1)))
+          (HQP.Tensor HQP.H (HQP.Id 2))
+          ( HQP.Compose
+              (HQP.Permute [1, 0, 2])
+              ( HQP.Compose
+                  (HQP.Tensor HQP.X (HQP.Id 2))
+                  (HQP.Permute [1, 0, 2])
+              )
+          )
       )
   , HQP.Measure [0]
   , HQP.Measure [1, 2]
@@ -524,8 +530,15 @@ uncallCycleProgram =
 
 uncallCycleProgramHQP :: HQP.Program
 uncallCycleProgramHQP =
-  [ HQP.Unitary (HQP.Tensor (HQP.Id 2) HQP.X)
-  , HQP.Measure [1, 2, 0]
+  [ HQP.Unitary
+      ( HQP.Compose
+          (HQP.Permute [2, 0, 1])
+          ( HQP.Compose
+              (HQP.Tensor HQP.X (HQP.Id 2))
+              (HQP.Permute [2, 0, 1])
+          )
+      )
+  , HQP.Measure [0, 1, 2]
   ]
 
 -- main = let [q] = qinit 1 in meas (lift not q)
