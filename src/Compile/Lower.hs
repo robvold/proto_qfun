@@ -63,7 +63,9 @@ compileLeft decls lExpr = case lExpr of
   T.PTuple xs -> do
     ws <- traverse (compileLeft decls) xs
     pure (VWires [w | VWires vs <- ws, w <- vs])
-  T.PBuiltin b arg -> compileBuiltin decls b arg
+  T.PBuiltin b arg
+    | b == T.BMeas || b == T.BMeasure -> compileBuiltin decls b arg
+    | otherwise -> compileApp (withBuiltin (show b) decls) (show b) arg
   T.PAppFunctionNoArg name -> callUserNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
   T.PLift name arg -> compileApp (withBuiltin name decls) name arg
@@ -183,7 +185,7 @@ compileRevOp decls decl =
       s0 <- get
       put s0 {csEnv = Map.empty, csWidth = Just m, csPending = [], csSteps = []}
       bindLeft ty pat [0 .. m - 1]
-      VWires v <- compileExpr decls (T.declRhs decl)
+      VWires v <- compileRevBody decls (T.declRhs decl)
       flushPending
       steps <- gets csSteps
       put s0
@@ -191,6 +193,12 @@ compileRevOp decls decl =
       pure (foldl (>:) (Id m) us >: Permute v)
     _ ->
       throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument")
+
+-- | Builtin bodies are primitive gates; other reversible bodies lower normally.
+compileRevBody :: DeclMap -> T.Expr -> Comp Value
+compileRevBody decls (T.ELeftExpr (T.PBuiltin b arg))
+  | b /= T.BMeas && b /= T.BMeasure = compileBuiltin decls b arg
+compileRevBody decls rhs = compileExpr decls rhs
 
 
 withFreshEnv :: Comp a -> Comp a
