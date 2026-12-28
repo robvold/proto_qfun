@@ -70,9 +70,9 @@ compileLeft decls lExpr = case lExpr of
   T.PCtrl name arg -> do
     let decls' = withBuiltin name decls
     VWires ws <- compileLeft decls' arg
-    let Just decl = Map.lookup name decls'
-        Just ty = inputType (T.declType decl)
-        c = length ws - typeWidth ty
+    decl <- maybe (throwC (UnknownFunctionError name)) pure (Map.lookup name decls')
+    ty <- maybe (throwC (FunctionArityError name "expected 1 argument")) pure (inputType (T.declType decl))
+    let c = length ws - typeWidth ty
     u <- compileRevOp decls' decl
     n <- widthOfRegister
     emitGate (embed n ws (nestC c u))
@@ -84,7 +84,7 @@ compileLeft decls lExpr = case lExpr of
   T.PUncall name arg -> do
     let decls' = withBuiltin name decls
     VWires ws <- compileLeft decls' arg
-    let Just decl = Map.lookup name decls'
+    decl <- maybe (throwC (UnknownFunctionError name)) pure (Map.lookup name decls')
     u <- compileRevOp decls' decl
     n <- widthOfRegister
     emitGate (embed n ws (Adjoint u))
