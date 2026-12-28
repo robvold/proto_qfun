@@ -3,13 +3,12 @@ module Compile.Lower (
   compileExpr,
 ) where
 
-import Control.Monad (unless, when, void)
+import Control.Monad (when)
 import Control.Monad.State (get, gets, modify, put)
 import qualified Data.Map as Map
-import Data.List (elemIndex)
 import Data.List (sort)
 import Compile.Error (CompileError (..))
-import Compile.Helpers (at1, cxAt, ccxAt, embed, invertPerm, inputType)
+import Compile.Helpers (at1, cxAt, ccxAt, embed, inputType)
 import Compile.Monad
   ( Comp,
     CompState (..),
@@ -71,26 +70,12 @@ compileLeft decls lExpr = case lExpr of
   T.PCtrl _ _ -> notSupportedYet "ctrl"
   T.PUncall name arg -> do
     let decls' = withBuiltin name decls
-    VWires argWs <- compileLeft decls' arg
-    saved <- gets csPending
-    stripPending
-    VWires wOrderFunc <- callUser decls' name (VWires argWs) --gets result order
-    restorePending saved
-    order <- wirePerm argWs wOrderFunc
-    let argInv = map (argWs !!) (invertPerm order)
-    stripPending
-    void $ callUser decls' name (VWires argInv) -- add gates to the state, ignore wire-order
-    ops <- gets csPending
-    restorePending saved
-    unless (null ops) $
-      emitGate (Adjoint (foldl1 (>:) ops))
-    pure (VWires argInv)
-    where
-      stripPending = modify $ \s -> s {csPending = []}
-      restorePending ops = modify $ \s -> s {csPending = ops}
-      wirePerm argWs got =
-        maybe (throwC (CompileBugError "uncall wires are not a permutation")) pure
-          (traverse (`elemIndex` argWs) got)
+    VWires ws <- compileLeft decls' arg
+    let Just decl = Map.lookup name decls'
+    u <- compileRevOp decls' decl
+    n <- widthOfRegister
+    emitGate (embed n ws (Adjoint u))
+    pure (VWires ws)
 
 
 withBuiltin :: T.Identifier -> DeclMap -> DeclMap
