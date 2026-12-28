@@ -67,7 +67,20 @@ compileLeft decls lExpr = case lExpr of
   T.PAppFunctionNoArg name -> callUserNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
   T.PLift name arg -> compileApp (withBuiltin name decls) name arg
-  T.PCtrl _ _ -> notSupportedYet "ctrl"
+  T.PCtrl name arg -> do
+    let decls' = withBuiltin name decls
+    VWires ws <- compileLeft decls' arg
+    let Just decl = Map.lookup name decls'
+        Just ty = inputType (T.declType decl)
+        c = length ws - typeWidth ty
+    u <- compileRevOp decls' decl
+    n <- widthOfRegister
+    emitGate (embed n ws (nestC c u))
+    pure (VWires ws)
+    where 
+      nestC 0 op = op
+      nestC k op = C (nestC (k - 1) op)
+
   T.PUncall name arg -> do
     let decls' = withBuiltin name decls
     VWires ws <- compileLeft decls' arg
