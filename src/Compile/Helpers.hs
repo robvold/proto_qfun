@@ -4,6 +4,7 @@ module Compile.Helpers (
   cxAt,
   ccxAt,
   controlled,
+  embed,
   invertPerm,
   inputType,
 ) where
@@ -38,6 +39,16 @@ controlled n ctrls op targets =
     in if wireOrder == [0 .. n-1]
           then gate
           else Permute wireOrder >: gate >: Permute (invertPerm wireOrder)
+
+-- | Place a local operator on argument positions @v@ in a register of size @n@.
+embed :: RegisterWidth -> [Position] -> QOp -> QOp
+embed n v u =
+  let perm = v ++ [i | i <- [0 .. n - 1], i `notElem` v]
+      m = length v
+      gate = if m == n then u else u ⊗ Id (n - m)
+   in if perm == [0 .. n - 1]
+        then gate
+        else Permute perm >: gate >: Permute (invertPerm perm)
 
 
 -- | Inverts a permutation
