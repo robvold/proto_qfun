@@ -9,7 +9,7 @@ import qualified Data.Map as Map
 import Data.List (elemIndex)
 import Data.List (sort)
 import Compile.Error (CompileError (..))
-import Compile.Helpers (at1, cxAt, ccxAt, invertPerm, inputType)
+import Compile.Helpers (at1, cxAt, ccxAt, embed, invertPerm, inputType)
 import Compile.Monad
   ( Comp,
     CompState (..),
@@ -169,6 +169,24 @@ compileApp decls name arg = do
   argVal <- compileLeft decls arg
   callUser decls name argVal
 
+-- | Compile a reversible declaration at its local width and append Permute(v).
+compileRevOp :: DeclMap -> T.Decl -> Comp QOp
+compileRevOp decls decl =
+  case (inputType (T.declType decl), T.declParam decl) of
+    (Just ty, T.PLeftExpr pat) -> do
+      let m = typeWidth ty
+      s0 <- get
+      put s0 {csEnv = Map.empty, csWidth = Just m, csPending = [], csSteps = []}
+      bindLeft ty pat [0 .. m - 1]
+      VWires v <- compileExpr decls (T.declRhs decl)
+      flushPending
+      steps <- gets csSteps
+      put s0
+      let us = [u | Unitary u <- reverse steps]
+      pure (foldl (>:) (Id m) us >: Permute v)
+    _ ->
+      throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument")
+
 
 withFreshEnv :: Comp a -> Comp a
 withFreshEnv m = do
@@ -191,10 +209,16 @@ callUser decls name argVal =
   case Map.lookup name decls of
     Nothing -> throwC (UnknownFunctionError name)
     Just decl -> case (inputType (T.declType decl), T.declParam decl, argVal) of
-      (Just ty, T.PLeftExpr pat, VWires ws) ->
-        withFreshEnv $ do
-          bindLeft ty pat ws
-          compileExpr decls (T.declRhs decl)
+      (Just ty, T.PLeftExpr pat, VWires ws)
+        | T.TReversibleFunction _ _ <- T.declType decl -> do
+            u <- compileRevOp decls decl
+            n <- widthOfRegister
+            emitGate (embed n ws u)
+            pure (VWires ws)
+        | otherwise ->
+            withFreshEnv $ do
+              bindLeft ty pat ws
+              compileExpr decls (T.declRhs decl)
       (_, T.PNoArg, _) ->
         throwC (FunctionArityError name "expected no arguments, got 1")
       _ ->
