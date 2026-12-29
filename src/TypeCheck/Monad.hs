@@ -6,7 +6,6 @@ module TypeCheck.Monad (
 ) where
 
 import AST (Identifier, FunctionTypeExpression, TypeExpr)
-import qualified TypedAST
 import qualified Data.Map as Map
 import Control.Monad.State
 import TypeCheck.Error (TypeError)
@@ -16,8 +15,8 @@ data TCState = TCState {
     variables :: Map.Map Identifier TypeExpr,
     liveVar :: [Identifier],
     killedVar :: [Identifier],
-    bitCount :: Int,
-    definedClauses :: Map.Map Identifier (TypedAST.Pattern, TypedAST.Expr) -- Used to check for case coverage
+    bitCount :: Int
+    --definedClauses :: Map.Map Identifier (TypedAST.Pattern, TypedAST.Expr) -- Used to check for case coverage
 }
 
 
@@ -29,8 +28,8 @@ runTC m = evalStateT m (TCState {
     variables = mempty,
     liveVar = [],
     killedVar = [],
-    bitCount = 0,
-    definedClauses = mempty
+    bitCount = 0
+    --definedClauses = mempty
   })
 
 throwTC :: TypeError -> TC a

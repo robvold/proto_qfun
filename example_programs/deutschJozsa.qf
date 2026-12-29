@@ -1,0 +1,24 @@
+main :: (Bit[2], Qubit)
+main = 
+  let [x0, x1, y] = qinit 3
+  y1 = X y
+  in deutschJozsa [x0, x1, y1]
+
+deutschJozsa :: Qubit[3] -> (Bit[2], Qubit)
+deutschJozsa [x0, x1, y1] = let
+      x0h = H x0
+      x1h = H x1
+      y2 = H y1
+      [x0o, x1o, y3] = oracleBalanced [x0h, x1h, y2]
+      x0f = H x0o
+      x1f = H x1o
+  in (measure [x0f, x1f], y3)
+
+-- f(x0, x1) = x0, which is balanced
+oracleBalanced :: Qubit[3] <-> Qubit[3]
+oracleBalanced [x0, x1, y] =
+  let [x0', y'] = CNOT [x0, y]
+  in [x0', x1, y']
+
+oracleConst0 :: Qubit[3] <-> Qubit[3]
+oracleConst0 qs = qs

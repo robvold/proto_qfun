@@ -3,13 +3,12 @@ module Compile.Lower (
   compileExpr,
 ) where
 
-import Control.Monad (unless, when, void)
+import Control.Monad (when)
 import Control.Monad.State (get, gets, modify, put)
 import qualified Data.Map as Map
-import Data.List (elemIndex)
 import Data.List (sort)
 import Compile.Error (CompileError (..))
-import Compile.Helpers (at1, cxAt, ccxAt, invertPerm)
+import Compile.Helpers (at1, cxAt, ccxAt, embed, inputType)
 import Compile.Monad
   ( Comp,
     CompState (..),
@@ -28,16 +27,15 @@ import HQP.QOp.Syntax (QOp (..), Step (..), (>:))
 import qualified TypedAST as T
 import Types (Bit (..))
 import TypeCheck.Helpers (builtins)
-
 ------------------------------------------------------------------------
 -- Expressions
 ------------------------------------------------------------------------
 
 compileExpr :: DeclMap -> T.Expr -> Comp Value
 compileExpr decls expr = case expr of
-  T.ELetExpr (pat, rhs) body -> do
+  T.ELetExpr (pat, rhs, ty) body -> do
     val <- compileExpr decls rhs
-    bindPattern pat val
+    bindPattern ty pat val
     compileExpr decls body
   T.ECase scrut arm0 arm1 -> compileCase decls scrut arm0 arm1
   T.ELeftExpr le -> compileLeft decls le
@@ -56,9 +54,7 @@ compileLeft decls lExpr = case lExpr of
         modify $ \s -> s {csWidth = Just (fromInteger n)}
         pure (VWires [0 .. fromInteger n - 1])
   T.PDataType (T.LitBit _) ->
-    gets csLit >>= \case
-      Just _ -> pure (VWires [])
-      Nothing -> throwC (LiteralError "bare bit literals outside bit-case")
+    pure (VWires [])
   T.PNil -> pure $ VWires []
   T.PCons a b -> do
     VWires xs <- compileLeft decls a
@@ -67,33 +63,34 @@ compileLeft decls lExpr = case lExpr of
   T.PTuple xs -> do
     ws <- traverse (compileLeft decls) xs
     pure (VWires [w | VWires vs <- ws, w <- vs])
-  T.PBuiltin b arg -> compileBuiltin decls b arg
+  T.PBuiltin b arg
+    | b == T.BMeas || b == T.BMeasure -> compileBuiltin decls b arg
+    | otherwise -> compileApp (withBuiltin (show b) decls) (show b) arg
   T.PAppFunctionNoArg name -> callUserNoArg decls name
   T.PAppFunction name arg -> compileApp decls name arg
   T.PLift name arg -> compileApp (withBuiltin name decls) name arg
-  T.PCtrl _ _ -> notSupportedYet "ctrl"
+  T.PCtrl name arg -> do
+    let decls' = withBuiltin name decls
+    VWires ws <- compileLeft decls' arg
+    decl <- maybe (throwC (UnknownFunctionError name)) pure (Map.lookup name decls')
+    ty <- maybe (throwC (FunctionArityError name "expected 1 argument")) pure (inputType (T.declType decl))
+    let c = length ws - typeWidth ty
+    u <- compileRevOp decls' decl
+    n <- widthOfRegister
+    emitGate (embed n ws (nestC c u))
+    pure (VWires ws)
+    where 
+      nestC 0 op = op
+      nestC k op = C (nestC (k - 1) op)
+
   T.PUncall name arg -> do
     let decls' = withBuiltin name decls
-    VWires argWs <- compileLeft decls' arg
-    saved <- gets csPending
-    stripPending
-    VWires wOrderFunc <- callUser decls' name (VWires argWs) --gets result order
-    restorePending saved
-    order <- wirePerm argWs wOrderFunc
-    let argInv = map (argWs !!) (invertPerm order)
-    stripPending
-    void $ callUser decls' name (VWires argInv) -- add gates to the state, ignore wire-order
-    ops <- gets csPending
-    restorePending saved
-    unless (null ops) $
-      emitGate (Adjoint (foldl1 (>:) ops))
-    pure (VWires argInv)
-    where
-      stripPending = modify $ \s -> s {csPending = []}
-      restorePending ops = modify $ \s -> s {csPending = ops}
-      wirePerm argWs got =
-        maybe (throwC (CompileBugError "uncall wires are not a permutation")) pure
-          (traverse (`elemIndex` argWs) got)
+    VWires ws <- compileLeft decls' arg
+    decl <- maybe (throwC (UnknownFunctionError name)) pure (Map.lookup name decls')
+    u <- compileRevOp decls' decl
+    n <- widthOfRegister
+    emitGate (embed n ws (Adjoint u))
+    pure (VWires ws)
 
 
 withBuiltin :: T.Identifier -> DeclMap -> DeclMap
@@ -107,9 +104,16 @@ builtinDecl :: T.Identifier -> T.Builtin -> T.Decl
 builtinDecl fName b =
   T.Decl
     fName
-    (T.TReversibleFunction (T.TPrim T.TQubit) (T.TPrim T.TQubit))
+    (T.TReversibleFunction ty ty)
     (T.PLeftExpr (T.PVar "_q"))
     (T.ELeftExpr (T.PBuiltin b (T.PVar "_q")))
+  where
+    qubit = T.TPrim T.TQubit
+    ty = case b of
+      T.BCNOT -> T.TVec qubit 2
+      T.BToffoli -> T.TVec qubit 3
+      T.BNot -> T.TPrim T.TBit
+      _ -> qubit
 
 
 compileBuiltin :: DeclMap -> T.Builtin -> T.LeftExpr -> Comp Value
@@ -172,6 +176,29 @@ compileApp decls name arg = do
   argVal <- compileLeft decls arg
   callUser decls name argVal
 
+-- | Compile a reversible declaration at its local width and append Permute(v).
+compileRevOp :: DeclMap -> T.Decl -> Comp QOp
+compileRevOp decls decl =
+  case (inputType (T.declType decl), T.declParam decl) of
+    (Just ty, T.PLeftExpr pat) -> do
+      let m = typeWidth ty
+      s0 <- get
+      put s0 {csEnv = Map.empty, csWidth = Just m, csPending = [], csSteps = []}
+      bindLeft ty pat [0 .. m - 1]
+      VWires v <- compileRevBody decls (T.declRhs decl)
+      pending <- gets csPending
+      put s0
+      let us = reverse pending
+      pure (foldl (>:) (Id m) us >: Permute v)
+    _ ->
+      throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument")
+
+-- | Builtin bodies are primitive gates; other reversible bodies lower normally.
+compileRevBody :: DeclMap -> T.Expr -> Comp Value
+compileRevBody decls (T.ELeftExpr (T.PBuiltin b arg))
+  | b /= T.BMeas && b /= T.BMeasure = compileBuiltin decls b arg
+compileRevBody decls rhs = compileExpr decls rhs
+
 
 withFreshEnv :: Comp a -> Comp a
 withFreshEnv m = do
@@ -193,13 +220,21 @@ callUser :: DeclMap -> T.Identifier -> Value -> Comp Value
 callUser decls name argVal =
   case Map.lookup name decls of
     Nothing -> throwC (UnknownFunctionError name)
-    Just decl -> case T.declParam decl of
-      T.PLeftExpr pat ->
-        withFreshEnv $ do
-          bindLeft pat argVal
-          compileExpr decls (T.declRhs decl)
-      T.PNoArg ->
+    Just decl -> case (inputType (T.declType decl), T.declParam decl, argVal) of
+      (Just ty, T.PLeftExpr pat, VWires ws)
+        | T.TReversibleFunction _ _ <- T.declType decl -> do
+            u <- compileRevOp decls decl
+            n <- widthOfRegister
+            emitGate (embed n ws u)
+            pure (VWires ws)
+        | otherwise ->
+            withFreshEnv $ do
+              bindLeft ty pat ws
+              compileExpr decls (T.declRhs decl)
+      (_, T.PNoArg, _) ->
         throwC (FunctionArityError name "expected no arguments, got 1")
+      _ ->
+        throwC (FunctionArityError name "expected 1 argument, got none")
 
 
 measureWires :: [Int] -> Comp Value
@@ -222,8 +257,8 @@ compileCase decls scrut arm0 arm1 = do
   (b1, body1) <- stripBitExpr arm1
   when (b0 == b1) $
     throwC (InvalidCaseError "arms disagree on the scrutinee flip")
-  (steps0, got0) <- compileArm decls w (Bit False) body0
-  (steps1, got1) <- compileArm decls w (Bit True) body1
+  (steps0, got0) <- compileArm decls w body0
+  (steps1, got1) <- compileArm decls w body1
   n <- widthOfRegister
   when (sort got0 /= sort got1) $
     throwC (InvalidCaseError "case arms return different wires")
@@ -259,12 +294,12 @@ splitAtMeasures width unloc steps = go [] steps
     go acc (_ : rest) = go acc rest
 
 
-compileArm :: DeclMap -> Int -> Bit -> T.Expr -> Comp ([Step], [Int])
-compileArm decls w bit body = do
+compileArm :: DeclMap -> Int -> T.Expr -> Comp ([Step], [Int])
+compileArm decls w body = do
   s0 <- get
   n <- widthOfRegister
   modify $ \s -> s
-    {csPending = [], csLit = Just (w, bit), csWidth = Just (n - 1)}
+    {csPending = [], csWidth = Just (n - 1)}
   shiftWires w
   VWires got <- compileExpr decls body
   flushPending
@@ -313,31 +348,38 @@ stripBitPattern _ = Nothing
 -- Patterns
 ------------------------------------------------------------------------
 
-bindPattern :: T.Pattern -> Value -> Comp ()
-bindPattern pat val = case pat of
-  T.PNoArg -> throwC (InvalidPatternError "PNoArg in let binding")
-  T.PLeftExpr le -> bindLeft le val
+typeWidth :: T.TypeExpr -> Int
+typeWidth (T.TPrim _) = 1
+typeWidth (T.TVec t n) = fromInteger n * typeWidth t
+typeWidth (T.TTuple ts) = sum (map typeWidth ts)
 
-bindLeft :: T.LeftExpr -> Value -> Comp ()
-bindLeft le val = case (le, val) of
-  (T.PVar name, v) -> bindName name v
-  (T.PNil, VWires []) -> pure ()
-  (T.PNil, _) -> throwC (InvalidPatternError "[] pattern matched non-empty value")
-  (T.PCons p ps, VWires (w : ws)) -> 
-    bindLeft p (VWires [w]) >> bindLeft ps (VWires ws)
-  (T.PCons {}, _) -> throwC (InvalidPatternError "cons pattern arity mismatch")
-  (T.PTuple ps, VWires ws) -> bindTupleWires ps ws
-  (T.PDataType {}, _) -> throwC (InvalidPatternError "literal patterns in let bindings")
-  (_, _) -> throwC (InvalidPatternError "function patterns in let bindings")
+bindPattern :: T.TypeExpr -> T.Pattern -> Value -> Comp ()
+bindPattern ty pat val = case (pat, val) of
+  (T.PNoArg, _) -> throwC (InvalidPatternError "PNoArg in let binding")
+  (T.PLeftExpr le, VWires ws) -> bindLeft ty le ws
 
-bindTupleWires :: [T.LeftExpr] -> [Int] -> Comp ()
-bindTupleWires [] [] = pure ()
-bindTupleWires (p : ps) ws = case p of
-  T.PVar name ->
-    case ws of
-      (w : rest) -> bindName name (VWires [w]) >> bindTupleWires ps rest
-      [] -> throwC (InvalidPatternError "tuple pattern arity mismatch")
-  T.PCons {} -> notSupportedYet "nested cons in tuple pattern"
-  T.PTuple {} -> notSupportedYet "nested tuple in tuple pattern"
-  _ -> throwC (CompileBugError ("unsupported tuple pattern element: " ++ show p))
-bindTupleWires [] (_ : _) = throwC (InvalidPatternError "tuple pattern arity mismatch")
+bindLeft :: T.TypeExpr -> T.LeftExpr -> [Int] -> Comp ()
+bindLeft ty le wireList
+  | length wireList /= typeWidth ty =
+      throwC (InvalidPatternError "pattern width mismatch")
+  | otherwise = case (ty, le) of
+      (_, T.PVar name) -> bindName name (VWires wireList)
+      (T.TVec _ 0, T.PNil) -> pure ()
+      (T.TVec t n, T.PCons p ps) ->
+        let w = typeWidth t
+         in bindLeft t p (take w wireList)
+              >> bindLeft (T.TVec t (n - 1)) ps (drop w wireList)
+      (T.TTuple ts, T.PTuple ps)
+        | length ts == length ps -> bindTuple ts ps wireList
+      (_, T.PDataType _) ->
+        throwC (InvalidPatternError "literal patterns in let bindings")
+      _ -> throwC (InvalidPatternError "pattern does not match its type")
+
+
+bindTuple :: [T.TypeExpr] -> [T.LeftExpr] -> [Int] -> Comp ()
+bindTuple [] [] [] = pure ()
+bindTuple (t : ts) (p : ps) ws = do
+  let n = typeWidth t
+  bindLeft t p (take n ws)
+  bindTuple ts ps (drop n ws)
+bindTuple _ _ _ = throwC (InvalidPatternError "tuple pattern arity mismatch")

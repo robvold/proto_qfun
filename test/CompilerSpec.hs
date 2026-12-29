@@ -16,7 +16,6 @@ import TypeChecker (typeCheck)
 import Compile.Error (CompileError(..))
 import TypedAST as T
 import Types as Types
-import Compile.Helpers (at1)
 main :: IO ()
 main = defaultMain tests
 
@@ -193,6 +192,7 @@ caseTestingProgram =
               ( T.PLeftExpr (list [T.PVar "b1", T.PVar "b2"])
               , T.ELeftExpr
                   (T.PBuiltin T.BMeasure (list [T.PVar "q1", T.PVar "q2"]))
+              , T.TVec bitTy 2
               )
               ( T.ECase
                   (T.ELeftExpr (T.PVar "b1"))
@@ -203,6 +203,7 @@ caseTestingProgram =
                               "functionThatTakesABitAndAQubit"
                               (T.PTuple [T.PVar "b2", T.PVar "q3"])
                           )
+                      , T.TVec bitTy 2
                       )
                       (elist [bit False, T.PVar "b2'", T.PVar "b3'"])
                   )
@@ -233,6 +234,7 @@ caseTestingProgram =
             T.ELetExpr
               ( T.PLeftExpr (T.PVar "bq")
               , T.ELeftExpr (T.PBuiltin T.BMeas (T.PVar "q"))
+              , bitTy
               )
               (elist [T.PVar "b", T.PVar "bq"])
         }
@@ -246,14 +248,12 @@ caseTestingProgram =
 
 caseTestingProgramHQP :: HQP.Program
 caseTestingProgramHQP =
-  [ HQP.Measure [0, 1]
-  , HQP.Unitary (HQP.DirectSum (HQP.Id 2) onB2)
-  , HQP.Measure [2]
+  [
+    HQP.Measure [0,1],
+    HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Compose (HQP.DirectSum HQP.H HQP.H) (HQP.DirectSum (HQP.Id 1) HQP.X))),
+    HQP.Measure [2]
   ]
-  where
-    h1 = at1 1 0 HQP.H
-    x1 = at1 1 0 HQP.X
-    onB2 = HQP.DirectSum h1 (HQP.Compose h1 x1)
+
 
 
 
@@ -276,14 +276,17 @@ conditionalSwapProgram =
             T.ELetExpr
               ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1", T.PVar "q2"])
               , T.ELeftExpr (T.PQinit 3)
+              , T.TVec qubit 3
               )
               ( T.ELetExpr
                   ( T.PLeftExpr (T.PVar "q1'")
                   , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "q1"))
+                  , qubit
                   )
                   ( T.ELetExpr
                       ( T.PLeftExpr (T.PVar "b0")
                       , T.ELeftExpr (T.PBuiltin T.BMeas (T.PBuiltin T.BH (T.PVar "q0")))
+                      , bitTy
                       )
                       ( T.ECase
                           (T.ELeftExpr (T.PVar "b0"))
@@ -294,6 +297,7 @@ conditionalSwapProgram =
                                       T.BMeasure
                                       (list [T.PVar "q1'", T.PVar "q2"])
                                   )
+                              , T.TVec bitTy 2
                               )
                               (elist [bit False, T.PVar "b1", T.PVar "b2"])
                           )
@@ -304,6 +308,7 @@ conditionalSwapProgram =
                                       T.BMeasure
                                       (list [T.PVar "q1'", T.PVar "q2"])
                                   )
+                              , T.TVec bitTy 2
                               )
                               (elist [bit True, T.PVar "b2", T.PVar "b1"])
                           )
@@ -314,13 +319,24 @@ conditionalSwapProgram =
     ]
   where
     bitTy = T.TPrim T.TBit
+    qubit = T.TPrim T.TQubit
     bit b = T.PDataType (T.LitBit (Types.Bit b))
     list = foldr T.PCons T.PNil
     elist = T.ELeftExpr . list
 
 conditionalSwapProgramHQP :: HQP.Program
 conditionalSwapProgramHQP =
-  [ HQP.Unitary (HQP.Compose (at1 3 0 HQP.H) (at1 3 1 HQP.X))
+  [ HQP.Unitary
+      ( HQP.Compose
+          (HQP.Tensor HQP.H (HQP.Id 2))
+          ( HQP.Compose
+              (HQP.Permute [1, 0, 2])
+              ( HQP.Compose
+                  (HQP.Tensor HQP.X (HQP.Id 2))
+                  (HQP.Permute [1, 0, 2])
+              )
+          )
+      )
   , HQP.Measure [0]
   , HQP.Measure [1, 2]
   , HQP.Unitary (HQP.DirectSum (HQP.Id 2) (HQP.Permute [1, 0]))
@@ -349,10 +365,12 @@ cnotProgram =
             T.ELetExpr
               ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
               , T.ELeftExpr (T.PQinit 2)
+              , T.TVec (T.TPrim T.TQubit) 2
               )
               ( T.ELetExpr
                   ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
                   , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
+                  , T.TVec bitTy 2
                   )
                   ( T.ECase
                       (T.ELeftExpr (T.PVar "b0"))
@@ -379,7 +397,7 @@ cnotProgram =
 cnotProgramHQP :: HQP.Program
 cnotProgramHQP =
   [ HQP.Measure [0, 1]
-  , HQP.Unitary (HQP.DirectSum (HQP.Id 1) (at1 1 0 HQP.X))
+  , HQP.Unitary (HQP.DirectSum (HQP.Id 1) HQP.X)
   ]
 
 -- (b0, b1) -> (b0 XOR b1, b1)
@@ -403,10 +421,12 @@ flippedCnotProgram =
             T.ELetExpr
               ( T.PLeftExpr (list [T.PVar "q0", T.PVar "q1"])
               , T.ELeftExpr (T.PQinit 2)
+              , T.TVec (T.TPrim T.TQubit) 2
               )
               ( T.ELetExpr
                   ( T.PLeftExpr (list [T.PVar "b0", T.PVar "b1"])
                   , T.ELeftExpr (T.PBuiltin T.BMeasure (list [T.PVar "q0", T.PVar "q1"]))
+                  , T.TVec bitTy 2
                   )
                   ( T.ECase
                       (T.ELeftExpr (T.PVar "b0"))
@@ -443,6 +463,7 @@ uncallXProgram =
             T.ELetExpr
               ( T.PLeftExpr (list [T.PVar "q"])
               , T.ELeftExpr (T.PQinit 1)
+              , T.TVec (T.TPrim T.TQubit) 1
               )
               (T.ELeftExpr (T.PBuiltin T.BMeas (T.PUncall "X" (T.PVar "q"))))
         }
@@ -452,7 +473,7 @@ uncallXProgram =
 
 uncallXProgramHQP :: HQP.Program
 uncallXProgramHQP =
-  [ HQP.Unitary (HQP.Adjoint (at1 1 0 HQP.X))
+  [ HQP.Unitary HQP.X
   , HQP.Measure [0]
   ]
 
@@ -470,10 +491,12 @@ uncallCycleProgram =
             T.ELetExpr
               ( T.PLeftExpr (list [T.PVar "a", T.PVar "b", T.PVar "c"])
               , T.ELeftExpr (T.PQinit 3)
+              , T.TVec q 3
               )
               ( T.ELetExpr
                   ( T.PLeftExpr (T.PVar "c'")
                   , T.ELeftExpr (T.PBuiltin T.BX (T.PVar "c"))
+                  , q
                   )
                   ( T.ELetExpr
                       ( T.PLeftExpr (T.PTuple [T.PVar "x", T.PVar "y", T.PVar "z"])
@@ -482,6 +505,7 @@ uncallCycleProgram =
                               "cycle"
                               (T.PTuple [T.PVar "a", T.PVar "b", T.PVar "c'"])
                           )
+                      , T.TTuple [q, q, q]
                       )
                       ( T.ELeftExpr
                           ( T.PBuiltin
@@ -506,8 +530,15 @@ uncallCycleProgram =
 
 uncallCycleProgramHQP :: HQP.Program
 uncallCycleProgramHQP =
-  [ HQP.Unitary (at1 3 2 HQP.X)
-  , HQP.Measure [1, 2, 0]
+  [ HQP.Unitary
+      ( HQP.Compose
+          (HQP.Permute [2, 0, 1])
+          ( HQP.Compose
+              (HQP.Tensor HQP.X (HQP.Id 2))
+              (HQP.Permute [2, 0, 1])
+          )
+      )
+  , HQP.Measure [0, 1, 2]
   ]
 
 -- main = let [q] = qinit 1 in meas (lift not q)
@@ -522,6 +553,7 @@ liftNotProgram =
             T.ELetExpr
               ( T.PLeftExpr (list [T.PVar "q"])
               , T.ELeftExpr (T.PQinit 1)
+              , T.TVec (T.TPrim T.TQubit) 1
               )
               (T.ELeftExpr (T.PBuiltin T.BMeas (T.PLift "not" (T.PVar "q"))))
         }
@@ -532,6 +564,6 @@ liftNotProgram =
 
 liftNotProgramHQP :: HQP.Program
 liftNotProgramHQP =
-  [ HQP.Unitary (at1 1 0 HQP.X)
+  [ HQP.Unitary HQP.X
   , HQP.Measure [0]
   ]

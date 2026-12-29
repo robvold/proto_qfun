@@ -14,12 +14,13 @@ import qualified Data.Map as Map
 
 typeCheck :: Program -> Either TypeError TypedAST.Program
 typeCheck program = runTC $ do
-    declMap <- buildDeclMap program
-    modify (\s -> s { declerations = declMap })
-    checkNoRecursion program
-    decls <- mapM checkDecl (programDecls program)
-    checkLinearity (TypedAST.Program decls)
-    TypedAST.Program <$> mapM checkDeclCoverage decls
+  declMap <- buildDeclMap program
+  modify (\s -> s { declerations = declMap })
+  checkNoRecursion program
+  decls <- mapM checkDecl (programDecls program)
+  checkLinearity (TypedAST.Program decls)
+  mapM_ checkDeclCoverage decls
+  pure (TypedAST.Program decls)
 
 
 

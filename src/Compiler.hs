@@ -16,7 +16,8 @@ import Compile.Monad (
   runComp,
   throwC
   )
-import HQP.QOp.Syntax (Program)
+import HQP.QOp.Syntax (Program, Step(..))
+import HQP.QOp.Simplify (cleanop)
 import qualified TypedAST as T
 
 -- | Compile a typed program to an HQP @Program@.
@@ -29,10 +30,14 @@ compile prog = runComp $ do
   body <- mainBody mainDecl
   _ <- compileExpr decls body
   flushPending
-  reverse <$> gets csSteps
+  map cleanStep . reverse <$> gets csSteps
 
 -- | Require @main@ to be a nullary declaration, and return its body
 mainBody :: T.Decl -> Comp T.Expr
 mainBody decl = case T.declParam decl of
   T.PNoArg -> pure (T.declRhs decl)
   _ -> throwC MainNotNullaryError
+
+cleanStep :: Step -> Step
+cleanStep (Unitary u) = Unitary (cleanop u)
+cleanStep step = step
