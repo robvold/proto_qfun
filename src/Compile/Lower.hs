@@ -186,10 +186,9 @@ compileRevOp decls decl =
       put s0 {csEnv = Map.empty, csWidth = Just m, csPending = [], csSteps = []}
       bindLeft ty pat [0 .. m - 1]
       VWires v <- compileRevBody decls (T.declRhs decl)
-      flushPending
-      steps <- gets csSteps
+      pending <- gets csPending
       put s0
-      let us = [u | Unitary u <- reverse steps]
+      let us = reverse pending
       pure (foldl (>:) (Id m) us >: Permute v)
     _ ->
       throwC (FunctionArityError (T.declIdentifier decl) "expected 1 argument")
